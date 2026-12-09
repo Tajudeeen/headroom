@@ -1,0 +1,322 @@
+import {createIcons,LayoutGrid,Wallet,ArrowUpRight,ShieldCheck,Activity,ChartNoAxesCombined,Landmark,Plus,SlidersHorizontal,ChevronDown,ChevronRight,Menu,X,Copy,Download,Check,Clock3,CalendarDays,Settings,Send,ArrowDownLeft,ArrowUpRight as Out,HandCoins,LockKeyhole,FlaskConical,CircleCheck,Info,TrendingUp,ScanLine,Fingerprint,BriefcaseBusiness,Layers,ReceiptText,RefreshCw,BookOpen,History,Coins,Bell} from 'lucide'
+import {assess,cents,move,planPayment} from './engine.js'
+const icons={LayoutGrid,Wallet,ArrowUpRight,ShieldCheck,Activity,ChartNoAxesCombined,Landmark,Plus,SlidersHorizontal,ChevronDown,ChevronRight,Menu,X,Copy,Download,Check,Clock3,CalendarDays,Settings,Send,ArrowDownLeft,Out,HandCoins,LockKeyhole,FlaskConical,CircleCheck,Info,TrendingUp,ScanLine,Fingerprint,BriefcaseBusiness,Layers,ReceiptText,RefreshCw,BookOpen,History,Coins,Bell}
+const $=selector=>document.querySelector(selector)
+const paint=()=>createIcons({icons})
+const icon=name=>'<i data-lucide="'+name+'"></i>'
+const page=document.body.dataset.page,home=page==='index'
+const route=name=>'/'+name+'/'
+const money=n=>(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'})
+const number=n=>money(n).slice(1)
+const date=days=>{const d=new Date();d.setDate(d.getDate()+days);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+const pretty=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})
+const esc=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const short=s=>esc(s.slice(0,5)+'…'+s.slice(-5))
+const logo='<a class="brand" href="/" aria-label="Headroom home"><img src="/brand.svg" alt=""></a>'
+const action=(label,id,symbol='',style='')=>'<button type="button" class="btn '+style+'" data-act="'+id+'">'+(symbol?icon(symbol):'')+label+'</button>'
+const link=(label,path,style='',symbol='')=>'<a class="btn '+style+'" href="'+path+'">'+(symbol?icon(symbol):'')+label+'</a>'
+const mode=home?'':localStorage.getItem('floatAddress')||''
+const key='floatline3-'+(mode||'demo')
+const live=Boolean(mode)
+const blank=()=>({cash:0,lent:0,cap:0,reserve:0,xlm:0,price:0,items:[],events:[],escrows:[]})
+function sample(){
+ const items=[['Team payroll',320000,2],['Studio rent',165000,5],['Cloud services',42500,9]].map(([name,amount,days],id)=>({id:String(id),name,amount,date:date(days),status:'Due'}))
+ return {...blank(),cash:832050,lent:960000,cap:840000,xlm:2400,price:.2,reserve:150000,items,escrows:[{id:'a',name:'Website redesign',amount:120000,date:date(7),status:'Funded'}],events:[['Incoming payment',245000,0],['Deposit',150000,-2],['Design invoice',72000,-4],['Incoming payment',380000,-6]].map(([name,amount,day],id)=>({name,amount,date:date(day),id:String(id),kind:day===0||day===-6?'Received':day===-2?'Savings':'Payment'}))}
+}
+let data=JSON.parse(localStorage.getItem(key)||'null')||(live?blank():sample())
+let ready=!live,error='',pending=false,period=7
+const save=()=>localStorage.setItem(key,JSON.stringify(data))
+if(!live&&!home)save()
+function log(name,amount,kind,hash=''){
+ data.events.unshift({id:crypto.randomUUID(),name,amount,kind,hash,date:date(0)})
+}
+const nav=[['overview','Overview','LayoutGrid'],['savings','Savings','Landmark'],['payments','Payments','Send'],['simulator','Simulator','Activity'],['activity','Activity','History']]
+function header(){
+ const links=home?'<a href="#product">Product</a><a href="#how">How it works</a><a href="/guide/">Guide</a>':nav.map(([id,name,i])=>'<a href="'+route(id)+'" class="'+(id===page?'selected':'')+'">'+icon(i)+name+'</a>').join('')
+ return `<header>${logo}<nav>${links}</nav><div class="right">${home?link('Open app','/overview/','lime','LayoutGrid'):link(live?short(mode):'Demo wallet','/wallet/','ghost','Wallet')+link('','/settings/','round ghost','Settings').replace('<a ','<a aria-label="Settings" ')}${action('','menu','Menu','round mobile ghost').replace('<button ','<button aria-label="Menu" ')}</div></header>`
+}
+function lineChart(){
+ const points=period===7?[0,3,5,4,9,14,13,11,13,18,22,21,24,32,33,31,30,36,43,41,39,50,54,52,57,65]:[0,6,4,13,18,11,14,9,14,20,25,22,27,32,28,41,46,38,40,43,51,52,48,60,59,65]
+ const d=points.map((n,i)=>[6+i*15,91-n*1.18])
+ let path='M'+d[0]
+ for(let i=1;i<d.length;i++){const [x,y]=d[i];path+=' C'+(x-8)+','+d[i-1][1]+' '+(x-7)+','+y+' '+x+','+y}
+ const labels=Array.from({length:7},(_,i)=>new Date(date(-Math.round((6-i)*(period-1)/6))+'T12:00:00').toLocaleDateString('en-US',period===7?{weekday:'short'}:{month:'short',day:'numeric'}))
+ return `<div class="chart"><svg viewBox="0 0 390 103" preserveAspectRatio="none" aria-label="Illustrative balance trend"><defs><linearGradient id="wash" x2="0" y2="1"><stop stop-color="#42d399" stop-opacity=".32"/><stop offset="1" stop-color="#45c599" stop-opacity="0"/></linearGradient></defs>${labels.map((_,i)=>'<path stroke="#dce7e2" stroke-dasharray="3 5" d="M'+(6+i*62.5)+' 8v91"/>').join('')}<path fill="url(#wash)" d="${path} L381 103H6Z"/><path fill="none" stroke="#007e60" stroke-width="2.6" d="${path}"/><circle cx="381" cy="14.3" r="9" fill="#afe6d1"/><circle cx="381" cy="14.3" r="5" fill="#006b53" stroke="white" stroke-width="2"/></svg><div class="labels">${labels.map(x=>'<span>'+x+'</span>').join('')}</div></div>`
+}
+function gauge(ratio){
+ return `<div class="gauge"><svg viewBox="0 0 230 125">${Array.from({length:53},(_,i)=>'<path transform="rotate('+(i*180/52-90)+' 115 113)" d="M115 7v19" stroke="'+(i/53<Math.min(1,ratio/2)?'hsl('+(93+i*1.5)+' 83% 71%)':'#ffffff2b')+'" stroke-width="3.6" stroke-linecap="round"/>').join('')}</svg><div><strong>${ratio==null?'—':Math.round(ratio*100)+'%'}</strong><small>${ratio==null?'No obligations':ratio>=1?'Covered':'Shortfall'}</small></div></div>`
+}
+const cardTitle=(i,title,end='')=>`<div class="cardtitle"><span class="ic">${icon(i)}</span>${title}<aside>${end}</aside></div>`
+const value=n=>ready?money(n):'—'
+function cards(){
+ const a=assess(data)
+ const segments=[['Wallet',data.cash,'#008c70'],['Blend savings',data.lent,'#a6e57b'],['XLM',a.xlmValue,'#ffad66']]
+ return `<div class="cards"><section>${cardTitle('Wallet','Total balance',live?'':action(period+' days','period','ChevronDown','tiny flip'))}<div class="amount">${value(a.total).replace(/(\.\d+)$/,'<em>$1</em>')}</div>
+ ${live?'<p>Tracked USDC and priced XLM</p>'+link('View wallet','/wallet/','soft','Wallet'):`<div class="gain">${icon('TrendingUp')} ${period===7?'+8.24%':'+14.62%'} <span>past ${period} days · sample</span></div>${lineChart()}`}</section>
+ <section>${cardTitle('Layers','Asset allocation')}<div class="stack">${segments.map(([,n,c])=>'<div style="background:'+c+';width:'+100*n/(a.total||1)+'%"></div>').join('')}</div>
+ ${segments.map(([name,n,c])=>`<div class="row asset"><span class="dot" style="background:${c}"></span>${name}<b>${ready&&name==='XLM'&&!data.price?'Unpriced':value(n)}</b></div>`).join('')}</section>
+ <section class="dark">${cardTitle('ShieldCheck','Payment coverage',action('','coverage','Info','bare').replace('<button ','<button aria-label="About coverage" '))}${gauge(ready?a.coverage:null)}<div class="row caption">${ready?a.gap?money(a.gap)+' shortfall':a.required?money(a.required)+' committed':'No payments scheduled':'Checking balances'}${link('Stress test','/simulator/','tiny')}</div></section></div>`
+}
+function landing(){
+ return `<div class="hero"><div class="stellar"><span class="star">✳</span> Built on Stellar</div><h1>Put idle cash to work.<br><em>Keep payments covered.</em></h1><p>See what you can put into DeFi savings while keeping enough USDC ready for payroll, invoices and everyday expenses.</p><div class="actions">${link('Explore demo','/overview/?demo','lime','LayoutGrid')}${link('Connect wallet','/wallet/','ghost','Wallet')}</div></div>
+ <div id="product" class="preview"><div class="previewTop"><h2>Treasury overview</h2><span class="pill">Demo data</span><aside>${link('New payment','/payments/?new','primary','Plus')}</aside></div>${cards()}</div>
+ <div id="how"><h2>How Headroom works</h2><div class="steps">${[['CalendarDays','Plan your payments','Add amounts and due dates, then set a cash reserve for unexpected costs.','payments'],['Landmark','Save the surplus','See how much USDC is free after commitments before you supply it to Blend.','savings'],['Activity','Check your coverage','Model a liquidity squeeze and see which payments would need more cash.','simulator']].map(([i,title,desc,p])=>`<a href="/${p}/">${icon(i)}<h3>${title}</h3><p>${desc}</p></a>`).join('')}</div></div>`
+}
+function heading(title,desc,buttons=''){
+ return `<div class="heading"><div><a class="network" href="/wallet/"><s></s>${live?'Stellar testnet':'Demo workspace'}</a><h1>${title}</h1><p>${desc}</p></div><div class="actions">${buttons}</div></div>`
+}
+function rows(items,kind){
+ return items.length?items.map(i=>`<button class="entry" data-act="${kind}:${i.id}"><span class="ic">${icon(kind==='event'?(i.kind==='Received'?'ArrowDownLeft':i.kind==='Savings'?'Landmark':'ArrowUpRight'):kind==='escrow'?'LockKeyhole':'ReceiptText')}</span><span class="who">${esc(i.name)}<small>${pretty(i.date)}${i.recipient?' · '+short(i.recipient):''}</small></span><span class="tag">${esc(i.status||i.kind)}</span><b>${money(i.amount)}</b>${icon('ChevronRight')}</button>`).join(''):'<div class="empty">No entries here yet.</div>'
+}
+const pair=(a,b)=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>'
+const due=()=>data.items.filter(i=>i.status==='Due').sort((a,b)=>a.date.localeCompare(b.date))
+function paymentsPanel(all=false){
+ return `<section><div class="row"><h2>${all?'Payment schedule':'Upcoming payments'}</h2>${all?action('Add payment','new','Plus','soft'):link('View all','/payments/','soft')}</div>${rows(all?[...due(),...data.items.filter(i=>i.status!=='Due')]:due().slice(0,4),'pay')}</section>`
+}
+function summary(a){
+ return `<section><h2>Cash plan</h2>${pair('Wallet USDC',value(data.cash))}${pair('Upcoming payments',money(a.due))}${pair('Cash reserve',money(data.reserve))}<hr>${pair(a.toRecover?'To recover':'Free to save',value(a.toRecover||a.investable))}${link('Manage savings','/savings/','soft full','Landmark')}</section>`
+}
+function overview(a){
+ const hr=new Date().getHours()
+ return heading('Good '+(hr<12?'morning':hr<18?'afternoon':'evening')+(live?'':', Tjayy')+'.',!ready?'Reading your Stellar account…':a.gap?money(a.gap)+' in uncovered commitments.':a.toRecover?'Recover '+money(a.toRecover)+' to cover your payments and reserve in cash.':money(a.investable)+' is available to save after payments and reserves.',action('Export','export','Download','ghost')+action('New payment','new','Plus','lime'))+cards()+'<div class="split">'+paymentsPanel()+summary(a)+'</div>'
+}
+function savings(a){
+ return heading('Savings','Supply spare USDC to Blend and check withdrawal capacity.',action('Withdraw','withdraw','ArrowDownLeft','ghost')+action('Deposit','deposit','Plus','lime'))+`<div class="split"><section>${cardTitle('Landmark','Blend V2 · USDC')}<div class="amount">${value(data.lent)}</div><p>USDC supplied without collateral</p><hr>${pair('Estimated recoverable',value(a.recoverable))}${pair('Pool utilization',ready?(live?(data.util*100).toFixed(2):'72.40')+'%':'—')}${pair('Variable supply APY',ready?(live?(data.apy*100).toFixed(2):'5.20')+'%':'—')}<p>${live?'The estimate excludes collateral. Each withdrawal needs a fresh simulation. Interest varies and deposits carry protocol risk.':'Sample rates and liquidity. Demo deposits move between balances without accruing interest.'}</p>${action('Check withdrawal','withdraw','ScanLine','soft')}</section>${summary(a)}</div>`
+}
+function payments(a){
+ return heading('Payments','Track due dates and review each payment before sending.',link('Escrow','/escrow/','ghost','LockKeyhole')+action('New payment','new','Plus','lime'))+'<div class="split">'+paymentsPanel(true)+summary(a)+'</div>'
+}
+function simulator(){
+ return heading('Stress simulator','Change a scenario to see its effect on upcoming payments. Your balances stay untouched.')+`<div class="split"><section><h2>Scenario</h2>${[['loss','Reduction in accessible savings','%'],['shock','XLM price drop','%'],['extra','Unexpected expense',' USDC']].map(([k,n,u])=>`<label>${n}<output id="${k}Out">0${u}</output><input type="range" id="${k}" min="0" max="${k==='extra'?Math.max(1000,Math.ceil((data.cash+data.lent)/100)):100}" value="0" step="${k==='extra'?10:1}"></label>`).join('')}${action('Reset scenario','clear','RefreshCw','soft')}</section><section class="dark" id="result"></section></div><section><h2>Payment forecast</h2><p>Payments use available USDC in date order after protecting the reserve. XLM is excluded until converted.</p><div id="forecast"></div></section>`
+}
+function forecast(){
+ const inputs={}
+ for(const k of ['loss','shock','extra']){inputs[k]=Number($('#'+k).value);$('#'+k+'Out').textContent=inputs[k]+(k==='extra'?' USDC':'%')}
+ inputs.extra*=100
+ const a=assess(data,inputs)
+ $('#result').innerHTML='<h2>Estimated coverage</h2>'+gauge(ready?a.coverage:null)+pair('Portfolio value',value(a.total))+pair('Accessible USDC',value(a.liquid))+pair('Required',money(a.required))+pair(a.gap?'Shortfall':'Surplus',value(Math.abs(a.liquid-a.required)))
+ let balance=a.liquid-data.reserve-inputs.extra
+ $('#forecast').innerHTML=due().map(i=>{balance-=i.amount;return pair(esc(i.name)+' · '+pretty(i.date),!ready?'—':balance>=0?'Covered':money(-balance)+' short')}).join('')||'<p>Add a scheduled payment to test coverage.</p>'
+}
+
+function wallet(){
+ return heading('Wallet','Connect to Stellar testnet or try the full cash planning flow with sample funds.')+`<div class="split"><section><h2>${live?'Connected account':'Connect a testnet wallet'}</h2>${live?`<p class="break">${esc(mode)}</p>${action('Copy address','copy','Copy','soft')}${pair('Blend test USDC',value(data.cash))}${pair('XLM',ready?data.xlm.toFixed(4):'—')}${pair('Reflector · XLM / USD',data.price&&ready?'$'+data.price.toFixed(5):'Unavailable')}${pair('Collateral excluded',value(data.collateral||0))}${action('Refresh balances','refresh','RefreshCw','primary')}`:`<p>Use a device passkey or a browser extension. Headroom only supports Stellar testnet.</p>${action('Create passkey wallet','create','Fingerprint','primary full')}${action('Use existing passkey','passkey','LockKeyhole','soft full')}${action('Connect Varial / Freighter','freighter','Wallet','soft full')}`}<p>Use the Blend test pool’s USDC asset. Other tokens with the same code are excluded.</p><a class="inline" href="https://testnet.blend.capital" target="_blank" rel="noreferrer">Open Blend testnet</a></section><section class="dark"><h2>Demo workspace</h2><p>Explore Headroom with a sample treasury. Changes are saved in this browser, separate from your testnet account.</p>${link(live?'Disconnect and use demo':'Open demo','/overview/?demo','lime','LayoutGrid')}</section></div>`
+}
+function settings(){
+ return heading('Settings','Manage the cash you want to keep available.')+`<div class="split"><section><h2>Cash policy</h2><form data-form="policy">${field('Minimum cash reserve (USDC)','amount','number',data.reserve/100)}<p>Headroom keeps this amount out of suggested deposits and checks it before payments. This browser policy applies only inside Headroom.</p><button class="btn primary">Save policy</button></form></section><section><h2>Workspace</h2><p>${live?short(mode):'Sample treasury · stored on this device'}</p>${link('Manage wallet','/wallet/','soft full','Wallet')}${link('Guide','/guide/','soft full','BookOpen')}${!live?action('Reset demo','reset','RefreshCw','full soft'):''}</section></div>`
+}
+function guide(){
+ return heading('Headroom guide','From your next payment to your next deposit.',link('Open overview','/overview/','lime'))+'<section class="guide">'+[['Choose a workspace','Use the demo to try every scenario with sample money. Connect a Stellar testnet account for wallet balances, Blend and USDC transfers. Payment schedules and policies live in this browser.'],['Plan your payments','Add unpaid commitments and set your minimum reserve. All open payments count toward required cash, including those due later. Scheduled payments require manual approval.'],['Read your coverage','Estimated coverage divides wallet USDC plus estimated recoverable savings by payments and reserve. Available pool cash can change before signing. XLM contributes to portfolio value only when priced. Collateral and conditional escrow income are excluded.'],['Move USDC','Use the savings screen to supply spare funds or simulate a withdrawal. If a payment needs savings, first recover USDC, then review the payment again. The two transactions settle separately.'],['Understand the limits','Demo charts, escrow and stress scenarios are illustrative. Testnet supports ordinary supplies in one Blend V2 pool. Variable returns, contract failures and insufficient liquidity can affect withdrawals. External bank payouts are unavailable.']].map(([t,d])=>'<h2>'+t+'</h2><p>'+d+'</p>').join('')+'</section>'
+}
+function activity(){
+ return heading('Activity','Review transfers and changes to your savings.',action('Export CSV','export','Download','lime'))+'<section><div class="row"><h2>Transaction history</h2><select id="filter"><option>All</option><option>Payment</option><option>Savings</option><option>Received</option></select></div><div id="history">'+rows(data.events,'event')+'</div></section>'
+}
+function escrow(){
+ return heading('Escrow','Track conditional income separately from available funds.',live?'':action('New escrow','newescrow','Plus','lime'))+'<section><h2>Incoming agreements</h2><p>'+(live?'Escrow simulation is available in the demo workspace.':'Simulated milestones. Income enters the demo wallet only after release.')+'</p>'+rows(data.escrows,'escrow')+'</section>'
+}
+function render(){
+ const a=assess(data)
+ const main={index:landing,overview,savings,payments,simulator,activity,settings,wallet,guide,escrow}[page](a)
+ $('#app').innerHTML='<div class="wrap">'+header()+(error?'<div class="warning">'+esc(error)+action('Retry','refresh','','tiny')+'</div>':'')+(data.pending?'<div class="warning">Transaction awaiting confirmation '+action('Check status','reconcile','','tiny')+'</div>':'')+'<main>'+main+'</main><footer>'+logo+'<div><a href="/guide/">Guide</a><a href="/escrow/">Escrow</a><a href="/settings/">Settings</a></div><span>Stellar · '+(live?'Testnet':'Demo')+'</span></footer></div>'
+ if(page==='simulator')forecast()
+ paint()
+}
+function field(label,name,type='text',initial=''){
+ return `<label>${label}<input required name="${name}" type="${type}" value="${esc(initial)}" ${type==='number'?'min="0" step="0.01" max="999999999" inputmode="decimal"':'maxlength="110"'}></label>`
+}
+const modal=$('dialog')
+function show(title,content,form='',submit='Save'){
+ modal.innerHTML='<div class="row"><h2>'+title+'</h2>'+action('','close','X','round soft').replace('<button ','<button aria-label="Close" ')+'</div>'+(form?'<form data-form="'+form+'">'+content+'<button class="btn full primary">'+submit+'</button></form>':content)+'<p id="issue" role="alert"></p>'
+ if(!modal.open)modal.showModal()
+ paint()
+}
+let timer
+function toast(msg){
+ $('#toast').textContent=msg
+ $('#toast').classList.add('open')
+ clearTimeout(timer)
+ timer=setTimeout(()=>$('#toast').classList.remove('open'),3400)
+}
+const network=()=>import('./stellar.js')
+async function refresh(){
+ if(!live)return
+ ready=false
+ try{Object.assign(data,await (await network()).balances(mode));ready=true;error=''}
+ catch(e){error='Could not load Stellar balances. Check the connection and retry.'}
+ if(!modal.open)render()
+}
+function check(){
+ if(!ready)throw Error('Wait for balances to load or reconnect your wallet.')
+ if(data.pending)throw Error('Check the pending transaction before continuing.')
+}
+function finalize(p){
+ const item=data.items.find(i=>i.id===p.id)
+ if(p.type==='Payment'&&item)item.status='Paid'
+ log(p.type==='Payment'?item.name:p.type,p.amount,p.type==='Payment'?'Payment':'Savings',p.hash)
+ delete data.pending
+ save()
+}
+async function execute(type,amount,item){
+ check()
+ const p={type,amount,id:item?.id}
+ if(live){
+ try{
+ p.hash=await (await network()).transact(mode,type,amount,item?.recipient,false,hash=>{
+ if(hash)data.pending={...p,hash}
+ else delete data.pending
+ save()
+ })
+ }catch(e){if(e.failed)delete data.pending;save();throw e}
+ }else if(type==='Payment')data.cash-=amount
+ else move(data,type,amount)
+ finalize(p)
+ modal.close()
+ render()
+ toast(live?'Confirmed on Stellar testnet':'Demo transaction complete')
+ await refresh()
+}
+function showPay(item){
+ let note='',buttons=''
+ if(item.status==='Due'){
+ try{
+ check()
+ const needed=planPayment(data,item)
+ note=needed?'Withdraw '+money(needed)+' first to protect your reserve. Review the payment again after withdrawal.':'Your wallet covers this payment and the reserve.'
+ if(assess(data).gap)note+=' Other commitments remain underfunded.'
+ buttons=needed?action('Review withdrawal','withdraw:'+item.id,'Landmark','primary full'):action(live?'Sign testnet payment':'Confirm demo payment','send:'+item.id,'Send','primary full')
+ }catch(e){note=e.message}
+ if(!data.pending)buttons+=action('Remove payment','remove:'+item.id,'','soft full')
+ }
+ show('Payment details',pair('Payment',esc(item.name))+pair('Amount',money(item.amount))+pair('Due',pretty(item.date))+(item.recipient?'<p class="break">'+esc(item.recipient)+'</p>':'')+'<p>'+note+'</p>'+buttons)
+}
+async function handle(command,form){
+ const [act,id]=command.split(':')
+ const item=data.items.find(i=>i.id===id)
+ const a=assess(data)
+ if(act==='menu')return show('Menu',[...nav,['escrow','Escrow','LockKeyhole'],['settings','Settings','Settings'],['guide','Guide','BookOpen']].map(([p,n,i])=>link(n,route(p),'soft full',i)).join(''))
+ if(act==='close'){modal.close();render();return}
+ if(act==='period'){period=period===7?30:7;render();return}
+ if(act==='coverage')return show('Payment coverage',pair('Wallet',value(data.cash))+pair('Estimated recoverable',value(a.recoverable))+pair('Payments and reserve',money(a.required))+'<p>Estimated available USDC divided by required cash. XLM and pending escrow releases are excluded. Liquidity can change before execution.</p>'+link('Run stress test','/simulator/','primary full'))
+ if(act==='new'||act==='newescrow')return show(act==='new'?'New payment':'Demo agreement',field('Description','name')+(live?field('Recipient Stellar address','recipient'):'')+field('Amount (USDC)','amount','number')+field('Due date','date','date',date(1))+'<p>Saved for manual review. No automatic transfer.</p>',act==='new'?'schedule':'agreement',act==='new'?'Schedule payment':'Create demo escrow')
+ if(act==='schedule'||act==='agreement'){
+ const amount=cents(form.amount)
+ if(!amount||!form.name.trim())throw Error('Enter a description and positive amount.')
+ if(live&&(!/^[GC][A-Z2-7]{55}$/.test(form.recipient)||form.recipient===mode))throw Error('Enter a different Stellar G or C address.')
+ if(live)(await network()).operation(mode,'Payment',amount,form.recipient)
+ const entry={...form,amount,id:crypto.randomUUID(),status:act==='schedule'?'Due':'Funded'}
+ if(act==='schedule')data.items.push(entry);else data.escrows.push(entry)
+ save();location.href=act==='schedule'?'/payments/':'/escrow/';return
+ }
+ if(act==='pay')return showPay(item)
+ if(act==='remove')return show('Remove payment?','<p>'+esc(item.name)+' will be removed from your commitments.</p>'+action('Remove','delete:'+id,'','primary full'))
+ if(act==='delete'&&item.status==='Due'&&!data.pending)data.items=data.items.filter(i=>i!==item)
+ if(act==='send'){
+ if(live)await refresh()
+ check()
+ if(planPayment(data,item))return showPay(item)
+ return execute('Payment',item.amount,item)
+ }
+ if(act==='escrow'){
+ const record=data.escrows.find(i=>i.id===id)
+ return show(esc(record.name),pair('Amount',money(record.amount))+pair('Status',record.status)+(record.status==='Released'?'':action(record.status==='Funded'?'Approve milestone':'Release demo funds','advance:'+id,'Check','primary full')))
+ }
+ if(act==='advance'&&!live){
+ const record=data.escrows.find(i=>i.id===id)
+ if(record.status==='Funded')record.status='Approved'
+ else if(record.status==='Approved'){record.status='Released';data.cash+=record.amount;log(record.name,record.amount,'Received')}
+ }
+ if(act==='event'){
+ const event=data.events.find(i=>i.id===id)
+ return show('Transaction details',pair('Action',esc(event.name))+pair('Amount',money(event.amount))+pair('Date',pretty(event.date))+(event.hash?link('View transaction','https://stellar.expert/explorer/testnet/tx/'+esc(event.hash),'primary full'):'<p>Simulated transaction · Demo workspace</p>'))
+ }
+ if(act==='deposit'||act==='withdraw'){
+ check()
+ const max=act==='deposit'?a.investable:a.recoverable
+ return show(act==='deposit'?'Deposit to Blend':'Withdraw from Blend',pair(act==='deposit'?'Free to save':'Estimated available',money(max))+field('Amount (USDC)','amount','number',item?planPayment(data,item)/100:'')+action('Use maximum','max:'+max,'','soft tiny'),'review:'+act,'Review '+act)
+ }
+ if(act==='max'){$('dialog input').value=Number(id)/100;return}
+ if(act==='review'){
+ check()
+ const amount=cents(form.amount),type=id==='deposit'?'Deposit':'Withdraw'
+ move({...data},type,amount)
+ if(live)await (await network()).transact(mode,type,amount,null,true)
+ return show('Review '+id,pair('Blend V2',money(amount))+pair('Wallet after',money(data.cash+(id==='deposit'?-amount:amount)))+'<p>'+(live?'Testnet simulation passed. Review your wallet prompt.':'This affects your demo balances only.')+'</p>'+action(live?'Sign '+id:'Confirm '+id,type+':'+amount,'Check','primary full'))
+ }
+ if(act==='Deposit'||act==='Withdraw'){
+ if(live)await refresh()
+ check();move({...data},act,Number(id));return execute(act,Number(id))
+ }
+ if(act==='clear'){render();return}
+ if(act==='policy'){data.reserve=cents(form.amount);toast('Policy saved')}
+ if(act==='reset')return show('Reset workspace?','<p>Replace demo transactions and settings with the original sample.</p>'+action('Reset demo','confirmreset','','primary full'))
+ if(act==='confirmreset'&&!live)data=sample()
+ if(['freighter','create','passkey'].includes(act)){
+ const address=await (await network()).connect(act)
+ localStorage.setItem('floatAddress',address)
+ location.href='/overview/';return
+ }
+ if(act==='copy'){await navigator.clipboard.writeText(mode);toast('Address copied');return}
+ if(act==='refresh')return refresh()
+ if(act==='reconcile'){
+ const p=data.pending
+ try{await(await network()).confirm(p.hash);finalize(p)}catch(e){if(e.failed){delete data.pending;save();render()}throw e}
+ return refresh()
+ }
+ if(act==='export'){
+ const csv=['Date,Activity,Category,USDC,Hash',...data.events.map(e=>[e.date,e.name,e.kind,(e.amount/100).toFixed(2),e.hash||''].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\n')
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='headroom-'+date(0)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return
+ }
+ save();modal.close();render()
+}
+async function dispatch(act,form,button){
+ if(pending)return
+ pending=true
+ const original=button?.innerHTML
+ if(button&&['freighter','create','passkey','Deposit','Withdraw','refresh','review','send','reconcile'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
+ try{
+ const update=async()=>{
+ if(!home){
+ const stored=JSON.parse(localStorage.getItem(key)||'null')
+ if(stored)data=live?{...stored,...Object.fromEntries(['cash','lent','cap','xlm','price','apy','util','collateral'].map(k=>[k,data[k]]))}:stored
+ }
+ await handle(act,form)
+ }
+ if(navigator.locks)await navigator.locks.request(key,update);else await update()
+ }catch(e){
+ const msg=(e.message||'Action failed. Please retry.').slice(0,240)
+ if(modal.open&&$('#issue'))$('#issue').textContent=msg
+ else toast(msg)
+ }finally{pending=false;if(button){button.disabled=false;button.innerHTML=original}}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)dispatch(b.dataset.act,null,b)})
+document.addEventListener('submit',e=>{e.preventDefault();dispatch(e.target.dataset.form,Object.fromEntries(new FormData(e.target)),e.submitter)})
+document.addEventListener('input',e=>{if(e.target.type==='range')forecast()})
+document.addEventListener('change',e=>{if(e.target.id==='filter'){$('#history').innerHTML=rows(data.events.filter(v=>e.target.value==='All'||v.kind===e.target.value),'event');paint()}})
+modal.addEventListener('cancel',e=>{if(pending)e.preventDefault();else render()})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+window.addEventListener('storage',e=>{if((e.key===key||e.key==='floatAddress')&&!pending)location.reload()})
+if(location.search==='?demo'){localStorage.removeItem('floatAddress');location.replace('/overview/')}
+else{
+ render()
+ if(live)refresh()
+ if(location.search==='?new'){history.replaceState(null,'',location.pathname);dispatch('new')}
+}
+function waves(){
+ const canvas=$('#waves'),w=innerWidth,h=canvas.clientHeight,scale=Math.min(2,devicePixelRatio)
+ canvas.width=w*scale;canvas.height=h*scale
+ const ctx=canvas.getContext('2d');ctx.scale(scale,scale)
+ for(let i=0;i<72;i++){
+ const t=i/71
+ ctx.beginPath()
+ for(let x=0;x<=w+3;x+=3){
+ const u=x/w
+ const y=h*(.52+.18*Math.sin(6.4*u-1.5+t*1.2)+.12*Math.sin(8.5*u+t*2.3)+.21*t-.10*u)
+ if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)
+ }
+ const grad=ctx.createLinearGradient(0,0,w,0)
+ for(const [p,alpha] of [[0,.38],[.24,.12],[.43,.015],[.57,.015],[.8,.14],[1,.45]])grad.addColorStop(p,'rgba('+(i<35?'93,237,199':'184,255,134')+','+alpha+')')
+ ctx.lineWidth=.85;ctx.strokeStyle=grad;ctx.stroke()
+ }
+}
+waves();window.addEventListener('resize',waves)
+
