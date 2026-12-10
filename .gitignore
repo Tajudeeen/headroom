@@ -2,4 +2,16 @@ node_modules/
 .env*
 target/
 *.log
+
+.next/
+out/
+next-env.d.ts
+public/workspace/
+public/brand.svg
+public/dm.woff2
+
+*.tsbuildinfo
+
+contracts/**/test_snapshots/
+
 dist/

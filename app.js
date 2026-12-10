@@ -1,5 +1,5 @@
 import {createIcons,LayoutGrid,Wallet,ArrowUpRight,ShieldCheck,Activity,ChartNoAxesCombined,Landmark,Plus,SlidersHorizontal,ChevronDown,ChevronRight,Menu,X,Copy,Download,Check,Clock3,CalendarDays,Settings,Send,ArrowDownLeft,ArrowUpRight as Out,HandCoins,LockKeyhole,FlaskConical,CircleCheck,Info,TrendingUp,ScanLine,Fingerprint,BriefcaseBusiness,Layers,ReceiptText,RefreshCw,BookOpen,History,Coins,Bell} from 'lucide'
-import {assess,cents,move,planPayment} from './engine.js'
+import {assess,cents,move,planPayment} from './engine.ts'
 const icons={LayoutGrid,Wallet,ArrowUpRight,ShieldCheck,Activity,ChartNoAxesCombined,Landmark,Plus,SlidersHorizontal,ChevronDown,ChevronRight,Menu,X,Copy,Download,Check,Clock3,CalendarDays,Settings,Send,ArrowDownLeft,Out,HandCoins,LockKeyhole,FlaskConical,CircleCheck,Info,TrendingUp,ScanLine,Fingerprint,BriefcaseBusiness,Layers,ReceiptText,RefreshCw,BookOpen,History,Coins,Bell}
 const $=selector=>document.querySelector(selector)
 const paint=()=>createIcons({icons})
@@ -18,7 +18,7 @@ const link=(label,path,style='',symbol='')=>'<a class="btn '+style+'" href="'+pa
 const mode=home?'':localStorage.getItem('floatAddress')||''
 const key='floatline3-'+(mode||'demo')
 const live=Boolean(mode)
-const blank=()=>({cash:0,lent:0,cap:0,reserve:0,xlm:0,price:0,items:[],events:[],escrows:[]})
+const blank=()=>({cash:0,lent:0,cap:0,reserve:0,xlm:0,price:0,items:[],events:[],escrows:[],watchedEscrows:[]})
 function sample(){
  const items=[['Team payroll',320000,2],['Studio rent',165000,5],['Cloud services',42500,9]].map(([name,amount,days],id)=>({id:String(id),name,amount,date:date(days),status:'Due'}))
  return {...blank(),cash:832050,lent:960000,cap:840000,xlm:2400,price:.2,reserve:150000,items,escrows:[{id:'a',name:'Website redesign',amount:120000,date:date(7),status:'Funded'}],events:[['Incoming payment',245000,0],['Deposit',150000,-2],['Design invoice',72000,-4],['Incoming payment',380000,-6]].map(([name,amount,day],id)=>({name,amount,date:date(day),id:String(id),kind:day===0||day===-6?'Received':day===-2?'Savings':'Payment'}))}
@@ -27,8 +27,9 @@ let data=JSON.parse(localStorage.getItem(key)||'null')||(live?blank():sample())
 let ready=!live,error='',pending=false,period=7
 const save=()=>localStorage.setItem(key,JSON.stringify(data))
 if(!live&&!home)save()
-function log(name,amount,kind,hash=''){
- data.events.unshift({id:crypto.randomUUID(),name,amount,kind,hash,date:date(0)})
+const receiptAmount=receipt=>String(receipt.stroops).padStart(8,'0').replace(/(\d{7})$/,'.$1')
+function log(name,amount,kind,hash='',receipt){
+ data.events.unshift({id:crypto.randomUUID(),name,amount,kind,hash,receipt,date:date(0)})
 }
 const nav=[['overview','Overview','LayoutGrid'],['savings','Savings','Landmark'],['payments','Payments','Send'],['simulator','Simulator','Activity'],['activity','Activity','History']]
 function header(){
@@ -103,20 +104,25 @@ function wallet(){
  return heading('Wallet','Connect to Stellar testnet or try the full cash planning flow with sample funds.')+`<div class="split"><section><h2>${live?'Connected account':'Connect a testnet wallet'}</h2>${live?`<p class="break">${esc(mode)}</p>${action('Copy address','copy','Copy','soft')}${pair('Blend test USDC',value(data.cash))}${pair('XLM',ready?data.xlm.toFixed(4):'—')}${pair('Reflector · XLM / USD',data.price&&ready?'$'+data.price.toFixed(5):'Unavailable')}${pair('Collateral excluded',value(data.collateral||0))}${action('Refresh balances','refresh','RefreshCw','primary')}`:`<p>Use a device passkey or a browser extension. Headroom only supports Stellar testnet.</p>${action('Create passkey wallet','create','Fingerprint','primary full')}${action('Use existing passkey','passkey','LockKeyhole','soft full')}${action('Connect Varial / Freighter','freighter','Wallet','soft full')}`}<p>Use the Blend test pool’s USDC asset. Other tokens with the same code are excluded.</p><a class="inline" href="https://testnet.blend.capital" target="_blank" rel="noreferrer">Open Blend testnet</a></section><section class="dark"><h2>Demo workspace</h2><p>Explore Headroom with a sample treasury. Changes are saved in this browser, separate from your testnet account.</p>${link(live?'Disconnect and use demo':'Open demo','/overview/?demo','lime','LayoutGrid')}</section></div>`
 }
 function settings(){
- return heading('Settings','Manage the cash you want to keep available.')+`<div class="split"><section><h2>Cash policy</h2><form data-form="policy">${field('Minimum cash reserve (USDC)','amount','number',data.reserve/100)}<p>Headroom keeps this amount out of suggested deposits and checks it before payments. This browser policy applies only inside Headroom.</p><button class="btn primary">Save policy</button></form></section><section><h2>Workspace</h2><p>${live?short(mode):'Sample treasury · stored on this device'}</p>${link('Manage wallet','/wallet/','soft full','Wallet')}${link('Guide','/guide/','soft full','BookOpen')}${!live?action('Reset demo','reset','RefreshCw','full soft'):''}</section></div>`
-}
-function guide(){
- return heading('Headroom guide','From your next payment to your next deposit.',link('Open overview','/overview/','lime'))+'<section class="guide">'+[['Choose a workspace','Use the demo to try every scenario with sample money. Connect a Stellar testnet account for wallet balances, Blend and USDC transfers. Payment schedules and policies live in this browser.'],['Plan your payments','Add unpaid commitments and set your minimum reserve. All open payments count toward required cash, including those due later. Scheduled payments require manual approval.'],['Read your coverage','Estimated coverage divides wallet USDC plus estimated recoverable savings by payments and reserve. Available pool cash can change before signing. XLM contributes to portfolio value only when priced. Collateral and conditional escrow income are excluded.'],['Move USDC','Use the savings screen to supply spare funds or simulate a withdrawal. If a payment needs savings, first recover USDC, then review the payment again. The two transactions settle separately.'],['Understand the limits','Demo charts, escrow and stress scenarios are illustrative. Testnet supports ordinary supplies in one Blend V2 pool. Variable returns, contract failures and insufficient liquidity can affect withdrawals. External bank payouts are unavailable.']].map(([t,d])=>'<h2>'+t+'</h2><p>'+d+'</p>').join('')+'</section>'
+ return heading('Settings','Manage the cash you want to keep available.')+`<div class="split"><section><h2>Cash policy</h2><form data-form="policy">${field('Minimum cash reserve (USDC)','amount','number',data.reserve/100)}<p>Headroom keeps this amount out of suggested deposits and checks it before payments. This browser policy applies only inside Headroom.</p><button class="btn primary">Save policy</button></form></section><section><h2>Workspace</h2><p>${live?short(mode):'Sample treasury · stored on this device'}</p>${link('Manage wallet','/wallet/','soft full','Wallet')}${live?action('View on-chain reserve','viewfloor','ShieldCheck','soft full'):''}${link('Guide','/guide/','soft full','BookOpen')}${!live?action('Reset demo','reset','RefreshCw','full soft'):''}</section></div>`
 }
 function activity(){
  return heading('Activity','Review transfers and changes to your savings.',action('Export CSV','export','Download','lime'))+'<section><div class="row"><h2>Transaction history</h2><select id="filter"><option>All</option><option>Payment</option><option>Savings</option><option>Received</option></select></div><div id="history">'+rows(data.events,'event')+'</div></section>'
 }
 function escrow(){
- return heading('Escrow','Track conditional income separately from available funds.',live?'':action('New escrow','newescrow','Plus','lime'))+'<section><h2>Incoming agreements</h2><p>'+(live?'Escrow simulation is available in the demo workspace.':'Simulated milestones. Income enters the demo wallet only after release.')+'</p>'+rows(data.escrows,'escrow')+'</section>'
+ const watched=(data.watchedEscrows??[]).map(({id,title})=>
+  '<div class="row">'+action(esc(title||short(id)),'openescrow:'+esc(id),'ScanLine','soft')+
+  action('Unwatch','unwatch:'+esc(id),'X','tiny')+'</div>').join('')
+ const demo=live?'':'<section><h2>Demo agreements</h2><p>Simulated milestones. Income enters the demo wallet after release.</p>'+rows(data.escrows,'escrow')+'</section>'
+ return heading('Escrow','Track conditional income separately from available funds.',
+  action('Inspect contract','inspectescrow','ScanLine','lime')+(live?'':action('New demo escrow','newescrow','Plus','ghost')))+
+  '<section><h2>Watched contracts</h2><p>Inspect current balances and milestones on Stellar testnet. Escrow funds stay outside payment coverage.</p>'+
+  (watched||'<div class="empty">No watched contracts.</div>')+
+  action('Inspect sample contract','sampleescrow','ScanLine','soft')+'</section>'+demo
 }
 function render(){
  const a=assess(data)
- const main={index:landing,overview,savings,payments,simulator,activity,settings,wallet,guide,escrow}[page](a)
+ const main={index:landing,overview,savings,payments,simulator,activity,settings,wallet,escrow}[page](a)
  $('#app').innerHTML='<div class="wrap">'+header()+(error?'<div class="warning">'+esc(error)+action('Retry','refresh','','tiny')+'</div>':'')+(data.pending?'<div class="warning">Transaction awaiting confirmation '+action('Check status','reconcile','','tiny')+'</div>':'')+'<main>'+main+'</main><footer>'+logo+'<div><a href="/guide/">Guide</a><a href="/escrow/">Escrow</a><a href="/settings/">Settings</a></div><span>Stellar · '+(live?'Testnet':'Demo')+'</span></footer></div>'
  if(page==='simulator')forecast()
  paint()
@@ -152,20 +158,21 @@ function check(){
 function finalize(p){
  const item=data.items.find(i=>i.id===p.id)
  if(p.type==='Payment'&&item)item.status='Paid'
- log(p.type==='Payment'?item.name:p.type,p.amount,p.type==='Payment'?'Payment':'Savings',p.hash)
+ log(p.type==='Payment'?(item?.name||'USDC payment'):p.type,p.amount,p.type==='Payment'?'Payment':'Savings',p.hash,p.receipt)
  delete data.pending
  save()
 }
 async function execute(type,amount,item){
  check()
- const p={type,amount,id:item?.id}
+ const p={type,amount,id:item?.id,recipient:item?.recipient}
  if(live){
  try{
- p.hash=await (await network()).transact(mode,type,amount,item?.recipient,false,hash=>{
- if(hash)data.pending={...p,hash}
+ const receipt=await (await network()).transact(mode,type,amount,p.recipient,false,(hash,expiry)=>{
+ if(hash)data.pending={...p,hash,expiry}
  else delete data.pending
  save()
  })
+ Object.assign(p,{hash:receipt.hash,amount:receipt.amount,receipt})
  }catch(e){if(e.failed)delete data.pending;save();throw e}
  }else if(type==='Payment')data.cash-=amount
  else move(data,type,amount)
@@ -189,6 +196,7 @@ function showPay(item){
  }
  show('Payment details',pair('Payment',esc(item.name))+pair('Amount',money(item.amount))+pair('Due',pretty(item.date))+(item.recipient?'<p class="break">'+esc(item.recipient)+'</p>':'')+'<p>'+note+'</p>'+buttons)
 }
+let inspectedEscrow
 async function handle(command,form){
  const [act,id]=command.split(':')
  const item=data.items.find(i=>i.id===id)
@@ -216,6 +224,34 @@ async function handle(command,form){
  if(planPayment(data,item))return showPay(item)
  return execute('Payment',item.amount,item)
  }
+ if(act==='viewfloor'&&live){
+ const {contractId,floor}=await (await network()).readReserveFloor(mode)
+ return show('On-chain reserve',pair('Testnet USDC floor',floor===null?'Unset':esc(floor+' USDC'))+
+ '<p>This floor applies to payments sent through the reserve policy contract.</p>'+
+ link('View policy on Stellar Expert','https://stellar.expert/explorer/testnet/contract/'+esc(contractId),'soft full'))
+ }
+ if(act==='inspectescrow')return show('Inspect testnet escrow',field('Soroban contract address','contract')+'<p>Enter a Trustless Work single-release contract.</p>','inspect','Read contract')
+ if(act==='inspect'||act==='sampleescrow'||act==='openescrow'){
+ const contract=act==='sampleescrow'?'CC2GJZ542YODRMWBM3IHDDIFSEYXK47A7X5Z35YDNJKYBKTUVMJNEP37':act==='openescrow'?id:form.contract.trim()
+ const snapshot=await (await network()).inspectEscrow(contract)
+ inspectedEscrow=snapshot
+ const milestones=snapshot.milestones.map(m=>pair(esc(m.description),esc(m.status))).join('')
+ return show(esc(snapshot.title||'Trustless Work escrow'),
+  pair('Status',esc(snapshot.status))+pair('Contract balance',esc(snapshot.balance+' '+snapshot.symbol))+
+  '<p class="break">Receiver '+esc(snapshot.receiver)+'</p>'+milestones+
+  link('View on Stellar Expert','https://stellar.expert/explorer/testnet/contract/'+esc(snapshot.id),'soft full')+
+  (!(data.watchedEscrows??[]).some(record=>record.id===snapshot.id)?action('Watch contract','watchescrow','Plus','primary full'):''))
+ }
+ if(act==='watchescrow'&&inspectedEscrow){
+ const {id,title}=inspectedEscrow
+ const watched=data.watchedEscrows??[]
+ if(!watched.some(record=>record.id===id))data.watchedEscrows=[...watched,{id,title}]
+ save();modal.close();render();toast('Contract added to watchlist');return
+ }
+ if(act==='unwatch'){
+ data.watchedEscrows=(data.watchedEscrows??[]).filter(record=>record.id!==id)
+ save();render();return
+ }
  if(act==='escrow'){
  const record=data.escrows.find(i=>i.id===id)
  return show(esc(record.name),pair('Amount',money(record.amount))+pair('Status',record.status)+(record.status==='Released'?'':action(record.status==='Funded'?'Approve milestone':'Release demo funds','advance:'+id,'Check','primary full')))
@@ -227,7 +263,7 @@ async function handle(command,form){
  }
  if(act==='event'){
  const event=data.events.find(i=>i.id===id)
- return show('Transaction details',pair('Action',esc(event.name))+pair('Amount',money(event.amount))+pair('Date',pretty(event.date))+(event.hash?link('View transaction','https://stellar.expert/explorer/testnet/tx/'+esc(event.hash),'primary full'):'<p>Simulated transaction · Demo workspace</p>'))
+ return show('Transaction details',pair('Action',esc(event.name))+pair('Amount',money(event.amount))+pair('Date',pretty(event.date))+(event.receipt?pair('Ledger',String(event.receipt.ledger))+pair('Exact USDC',receiptAmount(event.receipt)):'')+(event.hash?link('View transaction','https://stellar.expert/explorer/testnet/tx/'+esc(event.hash),'primary full'):'<p>Simulated transaction · Demo workspace</p>'))
  }
  if(act==='deposit'||act==='withdraw'){
  check()
@@ -259,11 +295,15 @@ async function handle(command,form){
  if(act==='refresh')return refresh()
  if(act==='reconcile'){
  const p=data.pending
- try{await(await network()).confirm(p.hash);finalize(p)}catch(e){if(e.failed){delete data.pending;save();render()}throw e}
+ try{
+ const item=data.items.find(i=>i.id===p.id)
+ const receipt=await(await network()).confirm(p.hash,{...p,id:mode,recipient:p.recipient??item?.recipient})
+ finalize({...p,amount:receipt.amount,receipt})
+ }catch(e){if(e.failed){delete data.pending;save();render()}throw e}
  return refresh()
  }
  if(act==='export'){
- const csv=['Date,Activity,Category,USDC,Hash',...data.events.map(e=>[e.date,e.name,e.kind,(e.amount/100).toFixed(2),e.hash||''].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\n')
+ const csv=['Date,Activity,Category,USDC,Hash',...data.events.map(e=>[e.date,e.name,e.kind,e.receipt?receiptAmount(e.receipt):(e.amount/100).toFixed(2),e.hash||''].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\n')
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='headroom-'+date(0)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return
  }
  save();modal.close();render()
@@ -272,7 +312,7 @@ async function dispatch(act,form,button){
  if(pending)return
  pending=true
  const original=button?.innerHTML
- if(button&&['freighter','create','passkey','Deposit','Withdraw','refresh','review','send','reconcile'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
+ if(button&&['freighter','create','passkey','Deposit','Withdraw','refresh','review','send','reconcile','inspect','sampleescrow','openescrow','viewfloor'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
  try{
  const update=async()=>{
  if(!home){

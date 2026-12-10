@@ -1,5 +1,8 @@
 import {PoolV2,PoolContractV2} from '@blend-capital/blend-sdk'
-import {Address,Account,Networks,Keypair,Contract,TransactionBuilder,rpc,xdr,nativeToScVal,scValToNative} from '@stellar/stellar-sdk'
+import {Address,Account,Networks,Keypair,Contract,TransactionBuilder,rpc,xdr,StrKey,nativeToScVal,scValToNative,humanizeEvents} from '@stellar/stellar-sdk'
+import deployments from './caatinga.artifacts.json' with { type: 'json' }
+import { decodeEscrow, tokenAmount } from './escrow.ts'
+import { verifyTransfer } from './settlement.ts'
 import * as wallet from '@stellar/freighter-api'
 const url='https://soroban-testnet.stellar.org'
 const server=new rpc.Server(url,{timeout:30000})
@@ -18,6 +21,24 @@ async function simulate(op,source){
 }
 async function read(id,method,...args){
  return (await simulate(new Contract(id).call(method,...args))).value
+}
+export async function readReserveFloor(owner) {
+ const {contractId}=deployments.networks.testnet.contracts.reserve_policy
+ const balance=await read(contractId,'floor',addr(owner))
+ if(balance!=null&&typeof balance!=='bigint')throw Error('The policy returned an invalid floor.')
+ return {contractId,floor:balance==null?null:tokenAmount(balance,7)}
+}
+export async function inspectEscrow(id) {
+ if(!StrKey.isValidContract(id))throw Error('Enter a valid Stellar contract address.')
+ const snapshot=decodeEscrow(id,await read(id,'get_escrow'))
+ if(!StrKey.isValidContract(snapshot.token))throw Error('The escrow token address is invalid.')
+ const [balance,decimals,symbol]=await Promise.all([
+  read(snapshot.token,'balance',addr(id)),
+  read(snapshot.token,'decimals'),
+  read(snapshot.token,'symbol'),
+ ])
+ if(typeof balance!=='bigint'||typeof symbol!=='string')throw Error('Unable to read the escrow token balance.')
+ return {...snapshot,balance:tokenAmount(balance,decimals),symbol}
 }
 export async function price(){
  const asset=xdr.ScVal.scvVec(['Other','XLM'].map(s=>nativeToScVal(s,{type:'symbol'})))
@@ -60,7 +81,14 @@ export async function connect(method){
  const kit=await passkey()
  if(method==='create'){
  const r=await kit.createWallet('Headroom','Headroom testnet',{autoSubmit:true})
- if(!kit.contractId)throw Error('Deployment is pending. Try connecting your existing passkey shortly.')
+ if(!kit.contractId) {
+ const submission=r.submitResult
+ if(submission&&!submission.success){
+  const receipt=submission.hash?' Transaction '+submission.hash+'.':''
+  throw Error('Wallet deployment could not be confirmed: '+submission.error.message+receipt)
+ }
+ throw Error('Deployment is pending. Try connecting your existing passkey shortly.')
+ }
  return r.contractId
  }
  await kit.connectWallet()
@@ -69,6 +97,8 @@ export async function connect(method){
  return kit.contractId
 }
 export function operation(id,type,cents,recipient){
+ if(!Number.isSafeInteger(cents)||cents<=0)throw Error('Enter a positive USDC amount.')
+ if(!['Payment','Deposit','Withdraw'].includes(type))throw Error('Unsupported transaction type.')
  const amount=BigInt(cents)*100000n
  if(type==='Payment')return new Contract(usdc).call('transfer',addr(id),addr(recipient),nativeToScVal(amount,{type:'i128'}))
  return xdr.Operation.fromXDR(new PoolContractV2(poolId).submit({from:id,spender:id,to:id,requests:[{address:usdc,amount,request_type:type==='Deposit'?0:1}]}),'base64')
@@ -78,7 +108,7 @@ export async function transact(id,type,cents,recipient,preview=false,track=()=>{
  const source=id.startsWith('G')?await server.getAccount(id):undefined
  const {draft,sim}=await simulate(op,source)
  if(preview)return true
- let hash
+ let hash, expiry
  if(source){
  const prepared=rpc.assembleTransaction(draft,sim).build()
  const sign=await wallet.signTransaction(prepared.toXDR(),{networkPassphrase:net.passphrase,address:id})
@@ -86,7 +116,8 @@ export async function transact(id,type,cents,recipient,preview=false,track=()=>{
  const signed=TransactionBuilder.fromXDR(sign.signedTxXdr,net.passphrase)
  if(String(signed.hash())!==String(prepared.hash()))throw Error('Signed transaction differs from the preview.')
  hash=Buffer.from(signed.hash()).toString('hex')
- track(hash)
+ expiry={submittedAt:Math.floor(Date.now()/1000),maxTime:Number(prepared.timeBounds?.maxTime)}
+ track(hash,expiry)
  const response=await server.sendTransaction(signed)
  if(!['PENDING','DUPLICATE'].includes(response.status)){track('');throw Error('Stellar rejected the transaction. Refresh balances and retry.')}
  }else{
@@ -95,17 +126,26 @@ export async function transact(id,type,cents,recipient,preview=false,track=()=>{
  if(kit.contractId!==id)throw Error('Reconnect this passkey wallet before signing.')
  const args=op.body.invokeHostFunctionOp.hostFunction.invokeContract.args
  const result=type==='Payment'?await kit.transfer(usdc,recipient,cents/100):await kit.executeAndSubmit(poolId,'submit',args)
- if(!result.success)throw Error(result.error.message)
  hash=result.hash
- track(hash)
+ if(hash)track(hash)
+ if(!result.success&&!hash)throw Error(result.error.message)
  }
- await confirm(hash)
- return hash
+ return confirm(hash,{id,type,amount:cents,recipient,expiry})
 }
-export async function confirm(hash){
+export async function confirm(hash, expected){
  for(let i=0;i<16;i++){
  const r=await server.getTransaction(hash)
- if(r.status==='SUCCESS')return
+ if(r.status==='SUCCESS'){
+ const {id,type,amount,recipient}=expected
+ const from=type==='Withdraw'?poolId:id
+ const to=type==='Payment'?recipient:type==='Withdraw'?id:poolId
+ const events=humanizeEvents(r.events.contractEventsXdr.flat())
+ const stroops=verifyTransfer(events,{token:usdc,from,to,stroops:BigInt(amount)*100000n,allowPartial:type==='Withdraw'})
+ return {hash,amount:unit(stroops),stroops:stroops.toString(),ledger:r.ledger}
+ }
+ const expiry=expected.expiry
+ if(r.status==='NOT_FOUND'&&expiry?.maxTime>0&&Number(r.latestLedgerCloseTime)>expiry.maxTime&&Number(r.oldestLedgerCloseTime)<=expiry.submittedAt)
+ throw Object.assign(Error('The transaction expired without settling. You can review and try again.'),{failed:true})
  if(r.status==='FAILED')throw Object.assign(Error('Transaction failed on Stellar.'),{failed:true})
  await new Promise(resolve=>setTimeout(resolve,1500))
  }
