@@ -1,7 +1,8 @@
 import {PoolV2,PoolContractV2} from '@blend-capital/blend-sdk'
-import {Address,Account,Networks,Keypair,Contract,TransactionBuilder,rpc,xdr,StrKey,nativeToScVal,scValToNative,humanizeEvents} from '@stellar/stellar-sdk'
+import {Address,Account,Networks,Keypair,Contract,TransactionBuilder,Operation,contract,rpc,xdr,StrKey,nativeToScVal,scValToNative,humanizeEvents,hash as stellarHash} from '@stellar/stellar-sdk'
 import deployments from './caatinga.artifacts.json' with { type: 'json' }
-import { decodeEscrow, tokenAmount } from './escrow.ts'
+import { decodeEscrow, milestoneActions, releaseTerms, tokenAmount, verifyEscrowPayout } from './escrow.ts'
+import { decodePrice } from './oracle.ts'
 import { verifyTransfer } from './settlement.ts'
 import * as wallet from '@stellar/freighter-api'
 const url='https://soroban-testnet.stellar.org'
@@ -9,6 +10,7 @@ const server=new rpc.Server(url,{timeout:30000})
 const net={rpc:url,passphrase:Networks.TESTNET}
 const poolId='CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF'
 const usdc='CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU'
+const policyId=deployments.networks.testnet.contracts.reserve_policy.contractId
 const native='CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC'
 const feed='CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63'
 const addr=id=>new Address(id).toScVal()
@@ -16,6 +18,11 @@ const tx=(account,op)=>new TransactionBuilder(account,{fee:'10000',networkPassph
 async function simulate(op,source){
  const draft=tx(source||new Account(Keypair.random().publicKey(),'0'),op)
  const sim=await server.simulateTransaction(draft)
+ if(rpc.Api.isSimulationError(sim)&&op.body.invokeHostFunctionOp.hostFunction.invokeContract?.contractAddress &&
+ Address.fromScAddress(op.body.invokeHostFunctionOp.hostFunction.invokeContract.contractAddress).toString()===policyId){
+ if(sim.error.includes('Error(Contract, #2)'))throw Error('Set an on-chain reserve in Settings before paying.')
+ if(sim.error.includes('Error(Contract, #3)'))throw Error('This payment would take your wallet below the on-chain reserve.')
+ }
  if(!rpc.Api.isSimulationSuccess(sim)||!sim.result||sim.restorePreamble)throw Error('Stellar simulation failed. Check liquidity, trustlines and permissions before retrying.')
  return {draft,sim,value:scValToNative(sim.result.retval)}
 }
@@ -23,14 +30,23 @@ async function read(id,method,...args){
  return (await simulate(new Contract(id).call(method,...args))).value
 }
 export async function readReserveFloor(owner) {
- const {contractId}=deployments.networks.testnet.contracts.reserve_policy
- const balance=await read(contractId,'floor',addr(owner))
+ const balance=await read(policyId,'floor',addr(owner))
  if(balance!=null&&typeof balance!=='bigint')throw Error('The policy returned an invalid floor.')
- return {contractId,floor:balance==null?null:tokenAmount(balance,7)}
+ const floorCents=balance==null?null:Number((balance+99999n)/100000n)
+ if(floorCents!==null&&!Number.isSafeInteger(floorCents))throw Error('The on-chain reserve exceeds the supported range.')
+ return {contractId:policyId,floor:balance==null?null:tokenAmount(balance,7),floorCents}
 }
-export async function inspectEscrow(id) {
+const releaseFeeDestination=process.env.HEADROOM_TW_TESTNET_FEE_ADDRESS??''
+const validStellarAddress=id=>StrKey.isValidEd25519PublicKey(id)||StrKey.isValidContract(id)
+const singleReleaseWasm='bc85dd1f2c66babe97eb30a36e12896d572351dc16edea69a85b8f9962f2aae7'
+async function escrowCode(id){
+ const bytes=await server.getContractWasmByContractId(id)
+ return Buffer.from(stellarHash(bytes)).toString('hex')===singleReleaseWasm?bytes:null
+}
+export async function inspectEscrow(id,actor) {
  if(!StrKey.isValidContract(id))throw Error('Enter a valid Stellar contract address.')
- const snapshot=decodeEscrow(id,await read(id,'get_escrow'))
+ const raw=await read(id,'get_escrow')
+ const snapshot=decodeEscrow(id,raw)
  if(!StrKey.isValidContract(snapshot.token))throw Error('The escrow token address is invalid.')
  const [balance,decimals,symbol]=await Promise.all([
   read(snapshot.token,'balance',addr(id)),
@@ -38,14 +54,95 @@ export async function inspectEscrow(id) {
   read(snapshot.token,'symbol'),
  ])
  if(typeof balance!=='bigint'||typeof symbol!=='string')throw Error('Unable to read the escrow token balance.')
- return {...snapshot,balance:tokenAmount(balance,decimals),symbol}
+ const writable=actor&&await escrowCode(id).catch(()=>null)
+ const milestones=snapshot.milestones.map((milestone,index)=>{
+ const approvals=raw.milestones[index]?.approvals
+ const accepted=Number.isSafeInteger(approvals?.approval_count)&&Number.isSafeInteger(approvals?.target)&&
+  approvals.target>0&&approvals.approval_count>=approvals.target
+ return {...milestone,accepted,actions:writable?milestoneActions(raw,actor,index):[]}
+ })
+ const releaseReady=Boolean(writable&&snapshot.token===usdc&&releaseTerms(raw,actor,balance))
+ return {...snapshot,milestones,releaseReady,releaseConfigured:validStellarAddress(releaseFeeDestination),balance:tokenAmount(balance,decimals),symbol}
 }
-export async function price(){
+export async function prepareEscrowMilestone(id,actor,change,index){
+ if(!StrKey.isValidContract(id))throw Error('Enter a valid Stellar contract address.')
+ const [code,raw]=await Promise.all([escrowCode(id),read(id,'get_escrow')])
+ if(!code)throw Error('This contract version is read-only in Headroom.')
+ if(!milestoneActions(raw,actor,index).includes(change))throw Error('This wallet cannot perform that action in the current milestone state.')
+ const client=await contract.Client.fromWasm(code,{
+  contractId:id,rpcUrl:url,networkPassphrase:net.passphrase,server,
+ })
+ const method=change==='deliver'?'change_milestone_status':'approve_milestones'
+ const params=change==='deliver'
+  ?{service_provider:actor,updates:[{milestone_index:index,new_status:'completed',new_evidence:undefined}]}
+  :{approver:actor,milestone_indices:[index]}
+ return new Contract(id).call(method,...client.spec.funcArgsToScVals(method,params))
+}
+
+export async function transactEscrowMilestone(actor,id,change,index,track){
+ const op=await prepareEscrowMilestone(id,actor,change,index)
+ const submitted=await submitWalletOperation(actor,op,(hash,expiry)=>track(hash,expiry,op.body.invokeHostFunctionOp.hostFunction.toXdr('base64')))
+ return confirmEscrowMilestone(submitted.hash,submitted.expiry,op.body.invokeHostFunctionOp.hostFunction.toXdr('base64'))
+}
+
+export async function confirmEscrowMilestone(hash,expiry,expectedCall){
+ const receipt=await findReceipt(hash,expiry)
+ const envelope=TransactionBuilder.fromXDR(receipt.envelopeXdr,net.passphrase)
+ const transaction=envelope.innerTransaction??envelope
+ if(transaction.operations.length!==1||transaction.operations[0]?.func?.toXdr('base64')!==expectedCall)
+ throw Error('The ledger transaction does not match the requested milestone action.')
+ return {hash,ledger:receipt.ledger}
+}
+export async function prepareEscrowRelease(id,actor,feeDestination=releaseFeeDestination){
+ if(!StrKey.isValidContract(id)||!validStellarAddress(feeDestination))throw Error('A supported escrow and a configured Trustless Work testnet fee address are required.')
+ const [code,raw]=await Promise.all([escrowCode(id),read(id,'get_escrow')])
+ if(!code)throw Error('This escrow contract version is read-only in Headroom.')
+ const snapshot=decodeEscrow(id,raw)
+ if(snapshot.token!==usdc)throw Error('Headroom releases escrows in its configured testnet USDC asset.')
+ const balance=await read(snapshot.token,'balance',addr(id))
+ const terms=releaseTerms(raw,actor,balance)
+ if(!terms||terms.net<=0n||[terms.receiver,terms.platform,feeDestination].includes(id))throw Error('Release requires the authorized wallet, full funding, and all milestone approvals.')
+ const operation=new Contract(id).call('release_funds',addr(actor),addr(feeDestination))
+ const reviewed={
+  escrow:id,token:terms.token,call:operation.body.invokeHostFunctionOp.hostFunction.toXdr('base64'),
+  payouts:[
+   {recipient:terms.receiver,amount:terms.net.toString()},
+   {recipient:terms.platform,amount:terms.platformFee.toString()},
+   {recipient:feeDestination,amount:terms.providerFee.toString()},
+  ],
+ }
+ return {operation,reviewed}
+}
+
+export async function transactEscrowRelease(actor,reviewed,track){
+ const current=await prepareEscrowRelease(reviewed.escrow,actor)
+ if(JSON.stringify(current.reviewed)!==JSON.stringify(reviewed))throw Error('Escrow payout changed. Open the escrow and review it again.')
+ const submitted=await submitWalletOperation(actor,current.operation,track)
+ return confirmEscrowRelease(submitted.hash,submitted.expiry,reviewed)
+}
+
+export async function confirmEscrowRelease(hash,expiry,reviewed){
+ const receipt=await findReceipt(hash,expiry)
+ const envelope=TransactionBuilder.fromXDR(receipt.envelopeXdr,net.passphrase)
+ const transaction=envelope.innerTransaction??envelope
+ if(transaction.operations.length!==1||transaction.operations[0]?.func?.toXdr('base64')!==reviewed.call)
+ throw Error('The ledger transaction differs from the reviewed release.')
+ verifyEscrowPayout(humanizeEvents(receipt.events.contractEventsXdr.flat()),reviewed.token,reviewed.escrow,reviewed.payouts)
+ return {hash,ledger:receipt.ledger,payouts:reviewed.payouts}
+}
+export async function reflectorPrice(){
+ try{
  const asset=xdr.ScVal.scvVec(['Other','XLM'].map(s=>nativeToScVal(s,{type:'symbol'})))
  const [tick,decimals]=await Promise.all([read(feed,'lastprice',asset),read(feed,'decimals')])
- const age=Date.now()/1000-Number(tick?.timestamp)
- if(!(tick?.price>0n&&age>=-60&&age<=1200))throw Error('Price feed unavailable or stale')
- return Number(tick.price)/10**decimals
+ return decodePrice(tick,decimals,Math.floor(Date.now()/1000))
+ }catch{
+ return {status:'unavailable'}
+ }
+}
+export async function price(){
+ const quote=await reflectorPrice()
+ if(quote.status!=='live')throw Error('Price feed unavailable or stale')
+ return quote.price
 }
 const unit=n=>Number(n/100000n)
 async function walletBalances(id) {
@@ -60,41 +157,62 @@ async function walletBalances(id) {
  return [stroops(token),stroops(xlm)]
 }
 export async function balances(id){
- const [pool,[cash,xlm],rate]=await Promise.all([PoolV2.load(net,poolId),walletBalances(id),price().catch(()=>0)])
+ const [pool,[cash,xlm],rate]=await Promise.all([PoolV2.load(net,poolId),walletBalances(id),reflectorPrice()])
  const user=await pool.loadUser(id)
  const reserve=pool.reserves.get(usdc)
  const lent=user.getSupply(reserve)
  const available=reserve.totalSupply()-reserve.totalLiabilities()-1n
- return {cash:unit(cash),xlm:Number(xlm)/1e7,price:rate,lent:unit(lent),cap:Math.max(0,unit(available)),util:reserve.getUtilizationFloat(),apy:reserve.estSupplyApy,collateral:unit(user.getCollateral(reserve))}
+ return {cash:unit(cash),xlm:Number(xlm)/1e7,price:rate.status==='live'?rate.price:0,oracle:rate,lent:unit(lent),cap:Math.max(0,unit(available)),util:reserve.getUtilizationFloat(),apy:reserve.estSupplyApy,collateral:unit(user.getCollateral(reserve))}
 }
 async function passkey(){
  const {SmartAccountKit,IndexedDBStorage}=await import('smart-account-kit')
- return new SmartAccountKit({rpcUrl:url,networkPassphrase:net.passphrase,storage:new IndexedDBStorage(),accountWasmHash:'c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1',webauthnVerifierAddress:'CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F',relayerUrl:'https://smart-account-relayer-proxy.sdf-ecosystem.workers.dev'})
+ const storage=new IndexedDBStorage()
+ const kit=new SmartAccountKit({rpcUrl:url,networkPassphrase:net.passphrase,storage,accountWasmHash:'c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1',webauthnVerifierAddress:'CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F'})
+ return {kit,storage}
 }
-export async function connect(method){
- if(method==='freighter'){
+async function freighterAddress(){
  const {address,error}=await wallet.requestAccess()
- if(error||!address)throw Error('Open this page in a browser with Varial or Freighter installed and approve access.')
+ if(error||!address)throw Error('Connect a funded Varial or Freighter testnet account to sign and pay network fees.')
  if((await wallet.getNetwork()).networkPassphrase!==net.passphrase)throw Error('Select Stellar testnet in your wallet and try again.')
  return address
- }
- const kit=await passkey()
+}
+
+export async function connect(method){
+ if(method==='freighter')return freighterAddress()
+ const {kit,storage}=await passkey()
  if(method==='create'){
- const r=await kit.createWallet('Headroom','Headroom testnet',{autoSubmit:true})
- if(!kit.contractId) {
- const submission=r.submitResult
- if(submission&&!submission.success){
-  const receipt=submission.hash?' Transaction '+submission.hash+'.':''
-  throw Error('Wallet deployment could not be confirmed: '+submission.error.message+receipt)
- }
- throw Error('Deployment is pending. Try connecting your existing passkey shortly.')
- }
- return r.contractId
+ const feePayer=await freighterAddress()
+ const {contractId,credentialId,relayerPayload}=await kit.createWallet('Headroom','Headroom testnet',{autoSubmit:false})
+ if(!relayerPayload)throw Error('Could not prepare the passkey wallet deployment.')
+ const operation=Operation.invokeHostFunction({
+  func:xdr.HostFunction.fromXdr(relayerPayload.func,'base64'),
+  auth:relayerPayload.auth.map(entry=>xdr.SorobanAuthorizationEntry.fromXdr(entry,'base64')),
+ })
+ const submitted=await submitWithFreighter(feePayer,operation)
+ await connectDeployedWallet(kit,storage,{contractId,credentialId,relayerPayload},submitted)
+ if(kit.contractId!==contractId)throw Error('The deployed wallet could not be connected. Try using your existing passkey.')
+ return contractId
  }
  await kit.connectWallet()
  if(!kit.contractId)await kit.connectWallet({prompt:true})
  if(!kit.contractId)throw Error('No Headroom wallet was found on this device.')
  return kit.contractId
+}
+export async function connectDeployedWallet(kit,storage,creation,submission){
+ const receipt=await findReceipt(submission.hash,submission.expiry)
+ const transaction=TransactionBuilder.fromXDR(receipt.envelopeXdr,net.passphrase)
+ const confirmed=transaction.innerTransaction??transaction
+ if(confirmed.operations.length!==1||
+   confirmed.operations[0].func?.toXdr('base64')!==creation.relayerPayload.func)
+ throw Error('The confirmed deployment does not match the wallet creation request.')
+ await storage.update(creation.credentialId,{
+  contractId:creation.contractId,
+  deploymentStatus:'confirmed',
+  creationTransactionHash:submission.hash,
+  creationLedger:receipt.ledger,
+ })
+ // The SDK validates birth provenance, accepted code, and the current signer.
+ await kit.connectWallet({contractId:creation.contractId,credentialId:creation.credentialId})
 }
 export function operation(id,type,cents,recipient){
  if(!Number.isSafeInteger(cents)||cents<=0)throw Error('Enter a positive USDC amount.')
@@ -103,51 +221,97 @@ export function operation(id,type,cents,recipient){
  if(type==='Payment')return new Contract(usdc).call('transfer',addr(id),addr(recipient),nativeToScVal(amount,{type:'i128'}))
  return xdr.Operation.fromXDR(new PoolContractV2(poolId).submit({from:id,spender:id,to:id,requests:[{address:usdc,amount,request_type:type==='Deposit'?0:1}]}),'base64')
 }
-export async function transact(id,type,cents,recipient,preview=false,track=()=>{}){
- const op=operation(id,type,cents,recipient)
- const source=id.startsWith('G')?await server.getAccount(id):undefined
+export function reserveOperation(id,type,cents,recipient){
+ if(!Number.isSafeInteger(cents)||cents<0||(type==='Payment'&&cents===0))throw Error('Enter a valid USDC amount.')
+ const amount=nativeToScVal(BigInt(cents)*100000n,{type:'i128'})
+ const policy=new Contract(policyId)
+ if(type==='SetFloor')return policy.call('set_floor',addr(id),amount)
+ if(type==='Payment')return policy.call('pay',addr(id),addr(recipient),amount)
+ throw Error('Unsupported reserve operation.')
+}
+
+async function submitWithFreighter(feePayer,op,track=()=>{}){
+ const source=await server.getAccount(feePayer)
  const {draft,sim}=await simulate(op,source)
- if(preview)return true
- let hash, expiry
- if(source){
  const prepared=rpc.assembleTransaction(draft,sim).build()
- const sign=await wallet.signTransaction(prepared.toXDR(),{networkPassphrase:net.passphrase,address:id})
- if(sign.error||!sign.signedTxXdr)throw Error('Transaction was not signed.')
+ const sign=await wallet.signTransaction(prepared.toXDR(),{networkPassphrase:net.passphrase,address:feePayer})
+ if(sign.error||!sign.signedTxXdr)throw Error('Transaction was not signed by the testnet fee payer.')
  const signed=TransactionBuilder.fromXDR(sign.signedTxXdr,net.passphrase)
  if(String(signed.hash())!==String(prepared.hash()))throw Error('Signed transaction differs from the preview.')
- hash=Buffer.from(signed.hash()).toString('hex')
- expiry={submittedAt:Math.floor(Date.now()/1000),maxTime:Number(prepared.timeBounds?.maxTime)}
+ const hash=Buffer.from(signed.hash()).toString('hex')
+ const expiry={submittedAt:Math.floor(Date.now()/1000),maxTime:Number(prepared.timeBounds?.maxTime)}
  track(hash,expiry)
  const response=await server.sendTransaction(signed)
  if(!['PENDING','DUPLICATE'].includes(response.status)){track('');throw Error('Stellar rejected the transaction. Refresh balances and retry.')}
- }else{
- const kit=await passkey()
- await kit.connectWallet()
- if(kit.contractId!==id)throw Error('Reconnect this passkey wallet before signing.')
- const args=op.body.invokeHostFunctionOp.hostFunction.invokeContract.args
- const result=type==='Payment'?await kit.transfer(usdc,recipient,cents/100):await kit.executeAndSubmit(poolId,'submit',args)
- hash=result.hash
- if(hash)track(hash)
- if(!result.success&&!hash)throw Error(result.error.message)
- }
- return confirm(hash,{id,type,amount:cents,recipient,expiry})
+ return {hash,expiry}
 }
-export async function confirm(hash, expected){
+
+export async function authorizePasskeyOperation(kit,op){
+ const invocation=op.body.invokeHostFunctionOp.hostFunction.invokeContract
+ const assembled=await contract.AssembledTransaction.buildWithOp(op,{
+  contractId:Address.fromScAddress(invocation.contractAddress).toString(),
+  method:invocation.functionName.toString(),
+  networkPassphrase:net.passphrase,rpcUrl:url,server,timeoutInSeconds:120,
+  parseResultXdr:value=>value,
+ })
+ if(!rpc.Api.isSimulationSuccess(assembled.simulation))throw Error('The passkey transaction could not be simulated.')
+ const signed=await kit.sign(assembled)
+ const operation=signed.built?.operations[0]
+ if(!operation?.auth?.length)throw Error('The passkey did not authorize this operation.')
+ return Operation.invokeHostFunction({func:operation.func,auth:operation.auth})
+}
+
+export async function transact(id,type,cents,recipient,preview=false,track=()=>{}){
+ const guarded=type==='Payment'||type==='SetFloor'
+ const op=guarded?reserveOperation(id,type,cents,recipient):operation(id,type,cents,recipient)
+ const classic=id.startsWith('G')
+ if(preview){
+  await simulate(op,classic?await server.getAccount(id):undefined)
+  return true
+ }
+ const {hash,expiry}=await submitWalletOperation(id,op,track)
+ return confirm(hash,{id,type,amount:cents,recipient,expiry,guarded})
+}
+
+async function submitWalletOperation(id,op,track){
+ const classic=id.startsWith('G')
+ let authorized=op
+ const feePayer=classic?id:await freighterAddress()
+ if(!classic){
+  const {kit}=await passkey()
+  await kit.connectWallet()
+  if(kit.contractId!==id)throw Error('Reconnect this passkey wallet before signing.')
+  await simulate(op)
+  authorized=await authorizePasskeyOperation(kit,op)
+ }
+ return submitWithFreighter(feePayer,authorized,track)
+}
+
+async function findReceipt(hash,expiry){
  for(let i=0;i<16;i++){
  const r=await server.getTransaction(hash)
- if(r.status==='SUCCESS'){
- const {id,type,amount,recipient}=expected
- const from=type==='Withdraw'?poolId:id
- const to=type==='Payment'?recipient:type==='Withdraw'?id:poolId
- const events=humanizeEvents(r.events.contractEventsXdr.flat())
- const stroops=verifyTransfer(events,{token:usdc,from,to,stroops:BigInt(amount)*100000n,allowPartial:type==='Withdraw'})
- return {hash,amount:unit(stroops),stroops:stroops.toString(),ledger:r.ledger}
- }
- const expiry=expected.expiry
+ if(r.status==='SUCCESS')return r
  if(r.status==='NOT_FOUND'&&expiry?.maxTime>0&&Number(r.latestLedgerCloseTime)>expiry.maxTime&&Number(r.oldestLedgerCloseTime)<=expiry.submittedAt)
  throw Object.assign(Error('The transaction expired without settling. You can review and try again.'),{failed:true})
  if(r.status==='FAILED')throw Object.assign(Error('Transaction failed on Stellar.'),{failed:true})
  await new Promise(resolve=>setTimeout(resolve,1500))
  }
  throw Error('Awaiting network confirmation. Check the pending transaction before continuing.')
+}
+export async function confirm(hash,expected){
+ const r=await findReceipt(hash,expected.expiry)
+ const {id,type,amount,recipient}=expected
+ if(expected.guarded||type==='SetFloor'){
+ const envelope=TransactionBuilder.fromXDR(r.envelopeXdr,net.passphrase)
+ const confirmed=envelope.innerTransaction??envelope
+ const actual=confirmed.operations[0]?.func
+ const expectedCall=reserveOperation(id,type,amount,recipient).body.invokeHostFunctionOp.hostFunction
+ if(confirmed.operations.length!==1||actual?.toXdr('base64')!==expectedCall.toXdr('base64'))throw Error('The ledger transaction differs from the requested reserve operation.')
+ if(type==='SetFloor')return {hash,amount,ledger:r.ledger}
+ }
+ const from=type==='Withdraw'?poolId:id
+ const to=type==='Payment'?recipient:type==='Withdraw'?id:poolId
+ const events=humanizeEvents(r.events.contractEventsXdr.flat())
+ const stroops=verifyTransfer(events,{token:usdc,from,to,stroops:BigInt(amount)*100000n,allowPartial:type==='Withdraw'})
+ return {hash,amount:unit(stroops),stroops:stroops.toString(),ledger:r.ledger}
 }

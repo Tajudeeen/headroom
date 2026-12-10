@@ -15,7 +15,11 @@ await build({
   format: "esm",
   splitting: true,
   inject: ["shim.js"],
-  define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    "process.env.HEADROOM_TW_TESTNET_FEE_ADDRESS": JSON.stringify(process.env.HEADROOM_TW_TESTNET_FEE_ADDRESS || ""),
+    global: "globalThis",
+  },
   minify: true,
   platform: "browser",
   target: "es2022",
