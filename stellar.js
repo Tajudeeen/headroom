@@ -1,7 +1,7 @@
 import {PoolV2,PoolContractV2} from '@blend-capital/blend-sdk'
 import {Address,Account,Networks,Keypair,Contract,TransactionBuilder,Operation,contract,rpc,xdr,StrKey,nativeToScVal,scValToNative,humanizeEvents,hash as stellarHash} from '@stellar/stellar-sdk'
 import deployments from './caatinga.artifacts.json' with { type: 'json' }
-import { decodeEscrow, milestoneActions, releaseTerms, tokenAmount, verifyEscrowPayout } from './escrow.ts'
+import { decodeEscrow, fundingShortfall, milestoneActions, releaseTerms, tokenAmount, verifyEscrowPayout } from './escrow.ts'
 import { decodePrice } from './oracle.ts'
 import { verifyTransfer } from './settlement.ts'
 import * as wallet from '@stellar/freighter-api'
@@ -11,6 +11,7 @@ const net={rpc:url,passphrase:Networks.TESTNET}
 const poolId='CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF'
 const usdc='CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU'
 const policyId=deployments.networks.testnet.contracts.reserve_policy.contractId
+const fundingId=deployments.networks.testnet.contracts.escrow_funding?.contractId
 const native='CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC'
 const feed='CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63'
 const addr=id=>new Address(id).toScVal()
@@ -18,10 +19,17 @@ const tx=(account,op)=>new TransactionBuilder(account,{fee:'10000',networkPassph
 async function simulate(op,source){
  const draft=tx(source||new Account(Keypair.random().publicKey(),'0'),op)
  const sim=await server.simulateTransaction(draft)
- if(rpc.Api.isSimulationError(sim)&&op.body.invokeHostFunctionOp.hostFunction.invokeContract?.contractAddress &&
- Address.fromScAddress(op.body.invokeHostFunctionOp.hostFunction.invokeContract.contractAddress).toString()===policyId){
- if(sim.error.includes('Error(Contract, #2)'))throw Error('Set an on-chain reserve in Settings before paying.')
- if(sim.error.includes('Error(Contract, #3)'))throw Error('This payment would take your wallet below the on-chain reserve.')
+ if(rpc.Api.isSimulationError(sim)){
+  const invocation=op.body.invokeHostFunctionOp.hostFunction.invokeContract
+  const target=invocation?.contractAddress&&Address.fromScAddress(invocation.contractAddress).toString()
+  if(target===policyId){
+   if(sim.error.includes('Error(Contract, #2)'))throw Error('Set an on-chain reserve in Settings before paying.')
+   if(sim.error.includes('Error(Contract, #3)'))throw Error('This payment would take your wallet below the on-chain reserve.')
+  }
+  if(target===fundingId){
+   if(sim.error.includes('Error(Contract, #2)'))throw Error('The escrow balance changed. Inspect the agreement and review funding again.')
+   if(sim.error.includes('Error(Contract, #3)'))throw Error('Set an on-chain reserve in Settings and keep enough USDC to cover it before funding.')
+  }
  }
  if(!rpc.Api.isSimulationSuccess(sim)||!sim.result||sim.restorePreamble)throw Error('Stellar simulation failed. Check liquidity, trustlines and permissions before retrying.')
  return {draft,sim,value:scValToNative(sim.result.retval)}
@@ -62,7 +70,8 @@ export async function inspectEscrow(id,actor) {
  return {...milestone,accepted,actions:writable?milestoneActions(raw,actor,index):[]}
  })
  const releaseReady=Boolean(writable&&snapshot.token===usdc&&releaseTerms(raw,actor,balance))
- return {...snapshot,milestones,releaseReady,releaseConfigured:validStellarAddress(releaseFeeDestination),balance:tokenAmount(balance,decimals),symbol}
+ const fundingReady=Boolean(fundingId&&writable&&actor!==id&&snapshot.token===usdc&&fundingShortfall(raw,balance))
+ return {...snapshot,milestones,fundingReady,releaseReady,releaseConfigured:validStellarAddress(releaseFeeDestination),balance:tokenAmount(balance,decimals),symbol}
 }
 export async function prepareEscrowMilestone(id,actor,change,index){
  if(!StrKey.isValidContract(id))throw Error('Enter a valid Stellar contract address.')
@@ -87,12 +96,48 @@ export async function transactEscrowMilestone(actor,id,change,index,track){
 
 export async function confirmEscrowMilestone(hash,expiry,expectedCall){
  const receipt=await findReceipt(hash,expiry)
+ verifyEscrowCall(receipt,expectedCall)
+ return {hash,ledger:receipt.ledger}
+}
+function verifyEscrowCall(receipt,expectedCall){
  const envelope=TransactionBuilder.fromXDR(receipt.envelopeXdr,net.passphrase)
  const transaction=envelope.innerTransaction??envelope
  if(transaction.operations.length!==1||transaction.operations[0]?.func?.toXdr('base64')!==expectedCall)
- throw Error('The ledger transaction does not match the requested milestone action.')
- return {hash,ledger:receipt.ledger}
+ throw Error('The ledger transaction does not match the reviewed escrow action.')
 }
+export async function prepareEscrowFunding(id,actor){
+ if(!fundingId||!StrKey.isValidContract(id)||!validStellarAddress(actor)||actor===id)
+ throw Error('Select a supported testnet escrow and funding wallet.')
+ const [code,state,balance]=await Promise.all([
+  escrowCode(id),simulate(new Contract(id).call('get_escrow')),read(usdc,'balance',addr(id)),
+ ])
+ if(!code)throw Error('This escrow contract version is read-only in Headroom.')
+ const snapshot=decodeEscrow(id,state.value)
+ const amount=snapshot.token===usdc?fundingShortfall(state.value,balance):null
+ if(!amount)throw Error('A shortfall in an open testnet USDC escrow is required.')
+ const i128=value=>nativeToScVal(value,{type:'i128'})
+ const operation=new Contract(fundingId).call('fund',addr(actor),addr(id),state.sim.result.retval,i128(balance),i128(amount))
+ const reviewed={escrow:id,token:usdc,actor,receiver:snapshot.receiver,title:snapshot.title,
+  amount:amount.toString(),balance:balance.toString(),call:operation.body.invokeHostFunctionOp.hostFunction.toXdr('base64')}
+ return {operation,reviewed}
+}
+
+export async function transactEscrowFunding(actor,reviewed,track){
+ const current=await prepareEscrowFunding(reviewed.escrow,actor)
+ if(current.reviewed.call!==reviewed.call)throw Error('Escrow terms or balance changed. Review funding again.')
+ const submitted=await submitWalletOperation(actor,current.operation,track)
+ return confirmEscrowFunding(submitted.hash,submitted.expiry,current.reviewed)
+}
+
+export async function confirmEscrowFunding(hash,expiry,reviewed){
+ const receipt=await findReceipt(hash,expiry)
+ verifyEscrowCall(receipt,reviewed.call)
+ const amount=verifyTransfer(humanizeEvents(receipt.events.contractEventsXdr.flat()),{
+  token:reviewed.token,from:reviewed.actor,to:reviewed.escrow,stroops:BigInt(reviewed.amount),
+ })
+ return {hash,ledger:receipt.ledger,stroops:amount.toString(),escrow:reviewed.escrow}
+}
+
 export async function prepareEscrowRelease(id,actor,feeDestination=releaseFeeDestination){
  if(!StrKey.isValidContract(id)||!validStellarAddress(feeDestination))throw Error('A supported escrow and a configured Trustless Work testnet fee address are required.')
  const [code,raw]=await Promise.all([escrowCode(id),read(id,'get_escrow')])
@@ -123,10 +168,7 @@ export async function transactEscrowRelease(actor,reviewed,track){
 
 export async function confirmEscrowRelease(hash,expiry,reviewed){
  const receipt=await findReceipt(hash,expiry)
- const envelope=TransactionBuilder.fromXDR(receipt.envelopeXdr,net.passphrase)
- const transaction=envelope.innerTransaction??envelope
- if(transaction.operations.length!==1||transaction.operations[0]?.func?.toXdr('base64')!==reviewed.call)
- throw Error('The ledger transaction differs from the reviewed release.')
+ verifyEscrowCall(receipt,reviewed.call)
  verifyEscrowPayout(humanizeEvents(receipt.events.contractEventsXdr.flat()),reviewed.token,reviewed.escrow,reviewed.payouts)
  return {hash,ledger:receipt.ledger,payouts:reviewed.payouts}
 }

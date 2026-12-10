@@ -44,7 +44,7 @@ Headroom checks the token contract, sender, recipient and transferred amount bef
 
 Open **Escrow → Inspect sample contract** to read the public single-release contract from the Trustless Work viewer. The smoke check returned two pending milestones and a 0 USDC balance. The inspector reads the contract, token balance and token precision from Stellar RPC. The account balance and payment coverage calculations are independent of escrow results.
 
-For the supported Trustless Work single-release contract version, the assigned service provider can mark a pending milestone delivered. An assigned approver can then approve it. An authorized release signer can review the receiver amount and both fees after the contract is funded and every milestone is approved. Headroom checks the roles, current state, and reviewed payout before signing. It matches the settled contract call and exact USDC transfer events before recording the receipt in Activity. Live agreement creation and funding are pending.
+For the supported Trustless Work single-release contract version, the assigned service provider can mark a pending milestone delivered. An assigned approver can then approve it. An authorized release signer can review the receiver amount and both fees after the contract is funded and every milestone is approved. Headroom checks the roles, current state, and reviewed payout before signing. It matches the settled contract call and exact USDC transfer events before recording the receipt in Activity. Live agreement creation is pending.
 
 A disposable escrow [marked its milestone delivered](https://stellar.expert/explorer/testnet/tx/d640a9df14fd6360d81832cd6340dbe4cde46113f6125fa029cbc780a0c55146) at ledger 6175758 and [approved the milestone](https://stellar.expert/explorer/testnet/tx/799b17fb0cf629009bfffedcabebba84da530e91169ad0d740c062bc0f8e4c98) at ledger 6175762. The app's transaction builders and receipt verification passed with a disposable classic testnet signer. The approval readback showed the threshold had been met.
 
@@ -53,6 +53,20 @@ The release screen supports the pinned single-release Wasm and Headroom's Blend 
 A second disposable escrow was [funded with 1 test USDC](https://stellar.expert/explorer/testnet/tx/77d428ca42bdfde7516087679bd297d934b8a2c58d020332eeafd97768348203). Headroom blocked preparation before approval. After the milestone was approved, the app's release builder and verifier confirmed the [release at ledger 6176242](https://stellar.expert/explorer/testnet/tx/ff5171af424f05f8bc0cb9aaff27d89403b533dee300cddf066a1889c9415bfa). The receipt showed 0.987 USDC to the receiver, 0.01 USDC as the platform fee, and 0.003 USDC as the Trustless Work fee. All three destinations used the same disposable test account. Stellar RPC confirmed the escrow was released with zero USDC remaining.
 
 [Trustless Work viewer](https://viewer.trustlesswork.com/) · [Sample contract](https://stellar.expert/explorer/testnet/contract/CC2GJZ542YODRMWBM3IHDDIFSEYXK47A7X5Z35YDNJKYBKTUVMJNEP37)
+
+### Funding an existing escrow
+
+Connect a testnet wallet, set its on-chain reserve in **Settings**, then inspect an open agreement in **Escrow** and select **Review funding**. Headroom supports the pinned Trustless Work single-release Wasm and the Blend testnet USDC asset. The funding review shows the amount needed to reach the agreement total, the escrow contract address, and the agreement receiver.
+
+Headroom reserves cash for scheduled payments in the workspace. The funding guard enforces the on-chain reserve and the reviewed escrow balance in the same transaction as the deposit. A changed escrow balance or changed agreement terms require a fresh review. Headroom records the exact deposit in Activity after matching the contract call and USDC transfer on Stellar. Deposits held in escrow stay outside available cash.
+
+```sh
+cargo test --locked --manifest-path contracts/escrow-funding/Cargo.toml
+npx ctg build escrow_funding
+npx ctg deploy escrow_funding --network testnet --source YOUR_FUNDED_TESTNET_IDENTITY --no-generate --if-changed
+```
+
+In a funded testnet run, the guard rejected a deposit before the wallet set a reserve. The escrow started at 0.25 USDC. Headroom reconciled the [0.75 USDC deposit at ledger 6176414](https://stellar.expert/explorer/testnet/tx/fe0f110e340adfce89071dcb8b4d5b7a696c427c4c12611032fef43a2a7538eb), and Stellar RPC showed exactly 1 USDC held in escrow. A repeat simulation using the old balance failed. This run used a disposable classic testnet signer. Browser passkey and extension signing still need a funded run. [Funding guard deployment](https://stellar.expert/explorer/testnet/contract/CCQEEGKFRKJENLB63VMYBV2RF4XOUQM4ZKVLVFBYJQ5MY5SIWN7G2YL2)
 
 ### Soroban reserve policy
 

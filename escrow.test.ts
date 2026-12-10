@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { decodeEscrow, milestoneActions, releaseTerms, tokenAmount, verifyEscrowPayout } from "./escrow";
+import { decodeEscrow, fundingShortfall, milestoneActions, releaseTerms, tokenAmount, verifyEscrowPayout } from "./escrow";
 
 const input = {
   title: "Single-release service agreement",
@@ -76,4 +76,11 @@ it("reconciles every outgoing token transfer, including recipients shared by mul
   expect(() => verifyEscrowPayout([receiver, fees[0]], "token", "escrow", payouts)).toThrow(/missing/);
   expect(() => verifyEscrowPayout([receiver, fees[0], transfer("other", 300n)], "token", "escrow", payouts)).toThrow(/differs/);
   expect(() => verifyEscrowPayout([receiver, ...fees, transfer("receiver", 1n)], "token", "escrow", payouts)).toThrow(/differs/);
+});
+
+it("calculates only the exact remaining balance of an open escrow", () => {
+  expect(fundingShortfall(approvedEscrow, 100000n)).toBe(1n);
+  expect(fundingShortfall(approvedEscrow, 100001n)).toBeNull();
+  expect(fundingShortfall(approvedEscrow, 100002n)).toBeNull();
+  expect(fundingShortfall({ ...approvedEscrow, released: true }, 0n)).toBeNull();
 });

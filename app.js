@@ -171,8 +171,8 @@ function check(){
  if(data.pending)throw Error('Check the pending transaction before continuing.')
 }
 function finalize(p){
- if(p.type==='EscrowRelease'){
-  log('Escrow funds released',0,'Escrow',p.hash,p.receipt)
+ if(p.type==='EscrowRelease'||p.type==='EscrowFunding'){
+  log(p.type==='EscrowFunding'?'Escrow funded':'Escrow funds released',0,'Escrow',p.hash,p.receipt)
   delete data.pending
   save()
   return
@@ -237,8 +237,10 @@ async function showPay(item){
 }
 let inspectedEscrow
 let reviewedRelease
+let reviewedFunding
 async function showEscrow(id){
  reviewedRelease=undefined
+ reviewedFunding=undefined
  const snapshot=await (await network()).inspectEscrow(id,live?mode:undefined)
  inspectedEscrow=snapshot
  const milestones=snapshot.milestones.map((milestone,index)=>
@@ -248,6 +250,7 @@ async function showEscrow(id){
  return show(esc(snapshot.title||'Trustless Work escrow'),
   pair('Status',esc(snapshot.status))+pair('Contract balance',esc(snapshot.balance+' '+snapshot.symbol))+
   '<p class="break">Receiver '+esc(snapshot.receiver)+'</p>'+milestones+
+  (snapshot.fundingReady?action('Review funding','escrowfund','Landmark','primary full'):'')+
   (snapshot.releaseReady?(snapshot.releaseConfigured?action('Review payout','escrowrelease','Send','primary full'):
    '<p>The testnet release fee address must be configured before signing a payout.</p>'):'')+
   link('View on Stellar Expert','https://stellar.expert/explorer/testnet/contract/'+esc(snapshot.id),'soft full')+
@@ -290,6 +293,37 @@ async function handle(command,form){
  if(act==='inspect'||act==='sampleescrow'||act==='openescrow'){
  const contract=act==='sampleescrow'?'CC2GJZ542YODRMWBM3IHDDIFSEYXK47A7X5Z35YDNJKYBKTUVMJNEP37':act==='openescrow'?id:form.contract.trim()
  return showEscrow(contract)
+ }
+ if(act==='escrowfund'&&live&&inspectedEscrow){
+ check()
+ const {reviewed}=await (await network()).prepareEscrowFunding(inspectedEscrow.id,mode)
+ if(BigInt(reviewed.amount)>BigInt(assess(portfolio()).investable)*100000n)
+ throw Error('This deposit would use cash set aside for payments or the reserve.')
+ reviewedFunding=reviewed
+ return show('Review escrow funding',pair('Agreement',esc(reviewed.title))+
+  pair('Testnet USDC deposit',receiptAmount({stroops:reviewed.amount}))+
+  '<p class="break">Escrow '+esc(reviewed.escrow)+'</p><p class="break">Agreement receiver '+esc(reviewed.receiver)+'</p>'+
+  '<p>Funding requires an on-chain reserve in Settings. The deposit stays in the agreement until release.</p>'+
+  action('Sign funding','escrowfundsign','Check','primary full'))
+ }
+ if(act==='escrowfundsign'&&live&&reviewedFunding){
+ const reviewed=reviewedFunding
+ await refresh()
+ check()
+ if(BigInt(reviewed.amount)>BigInt(assess(portfolio()).investable)*100000n)
+ throw Error('This deposit would use cash set aside for payments or the reserve.')
+ const p={type:'EscrowFunding',reviewed}
+ try{
+ const receipt=await (await network()).transactEscrowFunding(mode,reviewed,(hash,expiry)=>{
+ if(hash)data.pending={...p,hash,expiry}
+ else delete data.pending
+ save()
+ })
+ finalize({...p,hash:receipt.hash,receipt})
+ }catch(e){if(e.failed){delete data.pending;save()}throw e}
+ toast('Escrow deposit confirmed on Stellar testnet')
+ await refresh()
+ return showEscrow(reviewed.escrow)
  }
  if(act==='escrowrelease'&&live&&inspectedEscrow){
  check()
@@ -364,7 +398,7 @@ async function handle(command,form){
  }
  if(act==='event'){
  const event=data.events.find(i=>i.id===id)
- return show('Transaction details',pair('Action',esc(event.name))+(event.kind==='Escrow'?'':pair('Amount',money(event.amount)))+pair('Date',pretty(event.date))+(event.receipt?pair('Ledger',String(event.receipt.ledger))+(event.receipt.stroops?pair('Exact USDC',receiptAmount(event.receipt)):''):'')+(event.receipt?.payouts?.length?event.receipt.payouts.map(({recipient,amount},i)=>
+ return show('Transaction details',pair('Action',esc(event.name))+(event.kind==='Escrow'?'':pair('Amount',money(event.amount)))+pair('Date',pretty(event.date))+(event.receipt?pair('Ledger',String(event.receipt.ledger))+(event.receipt.stroops?pair('Exact USDC',receiptAmount(event.receipt)):''):'')+(event.receipt?.escrow?'<p class="break">Escrow '+esc(event.receipt.escrow)+'</p>':'')+(event.receipt?.payouts?.length?event.receipt.payouts.map(({recipient,amount},i)=>
  pair(['Recipient','Platform fee','Trustless Work fee'][i],receiptAmount({stroops:amount})+' USDC')+'<p class="break">'+esc(recipient)+'</p>').join(''):'')+(event.hash?link('View transaction','https://stellar.expert/explorer/testnet/tx/'+esc(event.hash),'primary full'):'<p>Simulated transaction · Demo workspace</p>'))
  }
  if(act==='deposit'||act==='withdraw'){
@@ -410,6 +444,8 @@ async function handle(command,form){
  const chain=await network()
  const receipt=p.type==='EscrowRelease'
   ?await chain.confirmEscrowRelease(p.hash,p.expiry,p.reviewed)
+  :p.type==='EscrowFunding'
+  ?await chain.confirmEscrowFunding(p.hash,p.expiry,p.reviewed)
   :p.type==='EscrowMilestone'
   ?await chain.confirmEscrowMilestone(p.hash,p.expiry,p.expectedCall)
   :await chain.confirm(p.hash,{...p,id:mode,recipient:p.recipient??item?.recipient})
@@ -418,7 +454,7 @@ async function handle(command,form){
  return refresh()
  }
  if(act==='export'){
- const csv=['Date,Activity,Category,USDC,Hash',...data.events.map(e=>[e.date,e.name,e.kind,e.kind==='Escrow'?'':e.receipt?receiptAmount(e.receipt):(e.amount/100).toFixed(2),e.hash||''].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\n')
+ const csv=['Date,Activity,Category,USDC,Hash',...data.events.map(e=>[e.date,e.name,e.kind,e.receipt?.stroops?receiptAmount(e.receipt):e.kind==='Escrow'?'':(e.amount/100).toFixed(2),e.hash||''].map(v=>'"'+String(v).replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\n')
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='headroom-'+date(0)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return
  }
  save();modal.close();render()
@@ -427,7 +463,7 @@ async function dispatch(act,form,button){
  if(pending)return
  pending=true
  const original=button?.innerHTML
- if(button&&['freighter','create','passkey','Deposit','Withdraw','refresh','review','send','reconcile','inspect','sampleescrow','openescrow','viewfloor','setfloor','pay','escrowsign','escrowrelease','escrowreleasesign'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
+ if(button&&['freighter','create','passkey','Deposit','Withdraw','refresh','review','send','reconcile','inspect','sampleescrow','openescrow','viewfloor','setfloor','pay','escrowsign','escrowrelease','escrowreleasesign','escrowfund','escrowfundsign'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
  try{
  const update=async()=>{
  if(!home){

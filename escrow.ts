@@ -74,6 +74,15 @@ export function milestoneActions(value: unknown, actor: string, index: number): 
   return actions;
 }
 
+export function fundingShortfall(value: unknown, balance: bigint): bigint | null {
+  const raw = object(value);
+  const escrow = decodeEscrow("", raw);
+  if (escrow.status !== "Open" || typeof raw.amount !== "bigint" || balance < 0n || balance >= raw.amount) {
+    return null;
+  }
+  return raw.amount - balance;
+}
+
 export function releaseTerms(value: unknown, actor: string, balance: bigint) {
   const raw = object(value);
   const escrow = decodeEscrow("", raw);
