@@ -1,0 +1,31 @@
+{
+  "project": "headroom",
+  "networks": {
+    "testnet": {
+      "contracts": {
+        "reserve_policy": {
+          "contractId": "CAVHTHFBUVO3DGPJBUV4XWYIWQG2LDJX5QDHAW4CSIORQTZYQXKEIXQZ",
+          "wasmHash": "126e53580f8aeef0ab6903cfdc37273a9f26d2f4d5bf31f7bb308fa0d34ac62c",
+          "deployedAt": "2026-12-10T06:18:41.865Z",
+          "sourcePath": "./contracts/reserve-policy",
+          "wasmPath": "./contracts/reserve-policy/target/wasm32v1-none/release/headroom_reserve_policy.wasm",
+          "dependencies": [],
+          "resolvedDeployArgs": {
+            "token": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU"
+          },
+          "metadata": {
+            "rustcVersion": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+            "caatingaVersion": "3.14.1",
+            "network": "testnet",
+            "timestamp": "2026-12-10T06:18:41.862Z",
+            "checksum": "126e53580f8aeef0ab6903cfdc37273a9f26d2f4d5bf31f7bb308fa0d34ac62c"
+          }
+        }
+      },
+      "dependencyGraph": {
+        "reserve_policy": []
+      }
+    }
+  },
+  "version": 2
+}

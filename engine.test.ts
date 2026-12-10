@@ -1,6 +1,6 @@
-import test from 'node:test'
+import {test} from 'vitest'
 import assert from 'node:assert/strict'
-import { assess, cents, move, planPayment } from './engine.js'
+import { assess, cents, move, planPayment } from './engine'
 
 const invoice = { amount: 70000, status: 'Due' }
 const treasury = () => ({
