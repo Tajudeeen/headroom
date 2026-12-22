@@ -31,3 +31,22 @@ test('withdrawals respect estimated pool liquidity and cents stay exact', () => 
   assert.equal(cents('999999999.99'), 99999999999)
   assert.throws(() => cents('2.001'))
 })
+
+import { depositTerms } from './engine'
+
+test('missing reserve, stale schedule and fresh devices cannot quote a deposit', () => {
+  const plan = { cash: '9990000000', reserve: '9990000000', due: '0' }
+  assert.equal(depositTerms(plan, 0).maximum, 0)
+  assert.equal(depositTerms({ ...plan, reserve: null }, 0).maximum, 0)
+  assert.equal(depositTerms({ ...plan, reserve: '0', due: null }, 0).maximum, 0)
+  assert.equal(depositTerms({ ...plan, reserve: '0', due: '50000000' }, 0).synced, false)
+  assert.throws(() => depositTerms({ ...plan, reserve: '-1' }, 0))
+})
+
+test('a new bill changes the deposit limit, even with a previous quote', () => {
+  const plan = { cash: '83205000000', reserve: '15000000000', due: '52750000000' }
+  assert.equal(depositTerms(plan, 527500).maximum, 154550)
+  assert.equal(depositTerms(plan, 577500).maximum, 0)
+  assert.equal(depositTerms({ ...plan, due: '57750000000' }, 577500).maximum, 104550)
+  assert.equal(depositTerms({ ...plan, reserve: '15000000001' }, 527500).maximum, 154549)
+})

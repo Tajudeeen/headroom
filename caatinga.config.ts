@@ -12,6 +12,16 @@ export default defineConfig({
         token: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
       },
     },
+    deposit_guard: {
+      path: "./contracts/deposit-guard",
+      dependsOn: [],
+      wasm: "./contracts/deposit-guard/target/wasm32v1-none/release/headroom_deposit_guard.wasm",
+      deployArgs: {
+        token: "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+        policy: "CAVHTHFBUVO3DGPJBUV4XWYIWQG2LDJX5QDHAW4CSIORQTZYQXKEIXQZ",
+        pool: "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+      },
+    },
     escrow_funding: {
       path: "./contracts/escrow-funding",
       dependsOn: [],

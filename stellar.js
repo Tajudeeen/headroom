@@ -11,6 +11,7 @@ const net={rpc:url,passphrase:Networks.TESTNET}
 const poolId='CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF'
 const usdc='CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU'
 const policyId=deployments.networks.testnet.contracts.reserve_policy.contractId
+const guardId=deployments.networks.testnet.contracts.deposit_guard.contractId
 const fundingId=deployments.networks.testnet.contracts.escrow_funding?.contractId
 const native='CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC'
 const feed='CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63'
@@ -22,6 +23,11 @@ async function simulate(op,source){
  if(rpc.Api.isSimulationError(sim)){
   const invocation=op.body.invokeHostFunctionOp.hostFunction.invokeContract
   const target=invocation?.contractAddress&&Address.fromScAddress(invocation.contractAddress).toString()
+  if(target===guardId){
+   if(sim.error.includes('Error(Contract, #2)'))throw Error('Save your reserve and payment total before depositing.')
+   if(sim.error.includes('Error(Contract, #3)'))throw Error('Your balance or plan changed. Close this review and check the new amount.')
+   if(sim.error.includes('Error(Contract, #4)'))throw Error('This deposit would leave too little for your bills and reserve.')
+  }
   if(target===policyId){
    if(sim.error.includes('Error(Contract, #2)'))throw Error('Set an on-chain reserve in Settings before paying.')
    if(sim.error.includes('Error(Contract, #3)'))throw Error('This payment would take your wallet below the on-chain reserve.')
@@ -43,6 +49,27 @@ export async function readReserveFloor(owner) {
  const floorCents=balance==null?null:Number((balance+99999n)/100000n)
  if(floorCents!==null&&!Number.isSafeInteger(floorCents))throw Error('The on-chain reserve exceeds the supported range.')
  return {contractId:policyId,floor:balance==null?null:tokenAmount(balance,7),floorCents}
+}
+export async function readDepositPlan(owner){
+ const [cash,reserve,due]=await Promise.all([
+  read(usdc,'balance',addr(owner)),read(policyId,'floor',addr(owner)),read(guardId,'due',addr(owner))
+ ])
+ const exact=(value,optional=false)=>{
+  if(optional&&value==null)return null
+  if(typeof value!=='bigint'||value<0n||!Number.isSafeInteger(Number(value/100000n)))throw Error('Unable to verify your cash plan.')
+  return value.toString()
+ }
+ return {cash:exact(cash),reserve:exact(reserve,true),due:exact(due,true)}
+}
+
+export function guardOperation(owner,type,cents,plan){
+ if(!Number.isSafeInteger(cents)||cents<0||!plan)throw Error('Review your cash plan first.')
+ const raw=n=>nativeToScVal(BigInt(n),{type:'i128'})
+ const amount=raw(BigInt(cents)*100000n)
+ const guard=new Contract(guardId)
+ if(type==='SetDue')return guard.call('set_due',addr(owner),plan.due===null?xdr.ScVal.scvVoid():raw(plan.due),amount)
+ if(type!=='Deposit'||!cents||[plan.cash,plan.reserve,plan.due].some(n=>n==null))throw Error('Save your reserve and payment total first.')
+ return guard.call('deposit',addr(owner),amount,raw(plan.cash),raw(plan.reserve),raw(plan.due))
 }
 const releaseFeeDestination=process.env.HEADROOM_TW_TESTNET_FEE_ADDRESS??''
 const validStellarAddress=id=>StrKey.isValidEd25519PublicKey(id)||StrKey.isValidContract(id)
@@ -258,10 +285,10 @@ export async function connectDeployedWallet(kit,storage,creation,submission){
 }
 export function operation(id,type,cents,recipient){
  if(!Number.isSafeInteger(cents)||cents<=0)throw Error('Enter a positive USDC amount.')
- if(!['Payment','Deposit','Withdraw'].includes(type))throw Error('Unsupported transaction type.')
+ if(!['Payment','Withdraw'].includes(type))throw Error('Unsupported transaction type.')
  const amount=BigInt(cents)*100000n
  if(type==='Payment')return new Contract(usdc).call('transfer',addr(id),addr(recipient),nativeToScVal(amount,{type:'i128'}))
- return xdr.Operation.fromXDR(new PoolContractV2(poolId).submit({from:id,spender:id,to:id,requests:[{address:usdc,amount,request_type:type==='Deposit'?0:1}]}),'base64')
+ return xdr.Operation.fromXDR(new PoolContractV2(poolId).submit({from:id,spender:id,to:id,requests:[{address:usdc,amount,request_type:1}]}),'base64')
 }
 export function reserveOperation(id,type,cents,recipient){
  if(!Number.isSafeInteger(cents)||cents<0||(type==='Payment'&&cents===0))throw Error('Enter a valid USDC amount.')
@@ -303,16 +330,17 @@ export async function authorizePasskeyOperation(kit,op){
  return Operation.invokeHostFunction({func:operation.func,auth:operation.auth})
 }
 
-export async function transact(id,type,cents,recipient,preview=false,track=()=>{}){
- const guarded=type==='Payment'||type==='SetFloor'
- const op=guarded?reserveOperation(id,type,cents,recipient):operation(id,type,cents,recipient)
+export async function transact(id,type,cents,recipient,preview=false,track=()=>{},plan){
+ const saving=type==='Deposit'||type==='SetDue'
+ const guarded=saving||type==='Payment'||type==='SetFloor'
+ const op=saving?guardOperation(id,type,cents,plan):guarded?reserveOperation(id,type,cents,recipient):operation(id,type,cents,recipient)
  const classic=id.startsWith('G')
  if(preview){
   await simulate(op,classic?await server.getAccount(id):undefined)
   return true
  }
  const {hash,expiry}=await submitWalletOperation(id,op,track)
- return confirm(hash,{id,type,amount:cents,recipient,expiry,guarded})
+ return confirm(hash,{id,type,amount:cents,recipient,expiry,guarded,plan})
 }
 
 async function submitWalletOperation(id,op,track){
@@ -347,9 +375,11 @@ export async function confirm(hash,expected){
  const envelope=TransactionBuilder.fromXDR(r.envelopeXdr,net.passphrase)
  const confirmed=envelope.innerTransaction??envelope
  const actual=confirmed.operations[0]?.func
- const expectedCall=reserveOperation(id,type,amount,recipient).body.invokeHostFunctionOp.hostFunction
+ const requested=type==='Deposit'||type==='SetDue'
+  ?guardOperation(id,type,amount,expected.plan):reserveOperation(id,type,amount,recipient)
+ const expectedCall=requested.body.invokeHostFunctionOp.hostFunction
  if(confirmed.operations.length!==1||actual?.toXdr('base64')!==expectedCall.toXdr('base64'))throw Error('The ledger transaction differs from the requested reserve operation.')
- if(type==='SetFloor')return {hash,amount,ledger:r.ledger}
+ if(type==='SetFloor'||type==='SetDue')return {hash,amount,ledger:r.ledger}
  }
  const from=type==='Withdraw'?poolId:id
  const to=type==='Payment'?recipient:type==='Withdraw'?id:poolId

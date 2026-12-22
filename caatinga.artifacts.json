@@ -40,11 +40,24 @@
             "timestamp": "2026-12-10T12:27:23.083Z",
             "checksum": "4da0602e7bf32a3fc07eb0da4acd740075b898e90277337d2544346d3f2af9c7"
           }
+        },
+        "deposit_guard": {
+          "contractId": "CBXNCPSV4N4V2M3DXLKSJJABA72PXX4JYC6ZH3LAHQOUHXJCOLV2AZ43",
+          "wasmHash": "21670eb215a0777b480d50db27713c27d95f7353afe051767cf1494a25b78b7b",
+          "sourcePath": "./contracts/deposit-guard",
+          "wasmPath": "./contracts/deposit-guard/target/wasm32v1-none/release/headroom_deposit_guard.wasm",
+          "dependencies": [],
+          "resolvedDeployArgs": {
+            "token": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+            "policy": "CAVHTHFBUVO3DGPJBUV4XWYIWQG2LDJX5QDHAW4CSIORQTZYQXKEIXQZ",
+            "pool": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF"
+          }
         }
       },
       "dependencyGraph": {
         "reserve_policy": [],
-        "escrow_funding": []
+        "escrow_funding": [],
+        "deposit_guard": []
       }
     }
   },
