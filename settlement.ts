@@ -28,3 +28,15 @@ export function verifyTransfer(events: LedgerEvent[], expected: ExpectedTransfer
 
   return moved;
 }
+
+// Absence only proves expiry when the RPC still covers the entire submission window.
+export function missingReceipt(
+  ledger: { oldestLedgerCloseTime: number; latestLedgerCloseTime: number },
+  expiry?: { submittedAt: number; maxTime: number },
+) {
+  const oldest = Number(ledger.oldestLedgerCloseTime)
+  const latest = Number(ledger.latestLedgerCloseTime)
+  if (!expiry || ![oldest, latest, expiry.submittedAt, expiry.maxTime].every(n => Number.isSafeInteger(n) && n > 0)
+      || oldest > latest || expiry.submittedAt > expiry.maxTime || latest <= expiry.maxTime) return 'pending'
+  return oldest <= expiry.submittedAt ? 'expired' : 'unknown'
+}

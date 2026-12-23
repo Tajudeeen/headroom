@@ -108,6 +108,14 @@ The same transaction builders Headroom uses were exercised with disposable, fund
 
 Headroom checks the token contract, sender, recipient and transferred amount before marking a payment paid. Activity records the exact amount in the receipt and CSV. Cash planning rounds down to cents. Blend testnet uses its own [test token and pool deployments](https://docs.blend.capital/mainnet-deployments).
 
+### When a cash plan changes
+
+A new bill can lower the proposed deposit, but it cannot increase the amount you entered. If the saved bill total differs from this browser's total, review both before relying on coverage or the payment forecast. If the cash plan fails to load, you can still withdraw when wallet balances, Blend liquidity and the withdrawal simulation pass.
+
+### When a transaction stays pending
+
+Select **Check status**. If the network no longer has enough history to confirm the outcome, check the transaction ID in your wallet and Stellar Expert. Enter the last six characters to archive it as unverified in **Activity** on this device. This unlocks other actions without resending the transaction or marking a bill paid. The original payment stays blocked to prevent a duplicate. Verify what happened before removing or recreating it.
+
 
 ### Trustless Work on Stellar testnet
 

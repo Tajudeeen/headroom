@@ -3,7 +3,7 @@ import {Address,Account,Networks,Keypair,Contract,TransactionBuilder,Operation,c
 import deployments from './caatinga.artifacts.json' with { type: 'json' }
 import { decodeEscrow, fundingShortfall, milestoneActions, releaseTerms, tokenAmount, verifyEscrowPayout } from './escrow.ts'
 import { decodePrice } from './oracle.ts'
-import { verifyTransfer } from './settlement.ts'
+import { verifyTransfer, missingReceipt } from './settlement.ts'
 import * as wallet from '@stellar/freighter-api'
 const url='https://soroban-testnet.stellar.org'
 const server=new rpc.Server(url,{timeout:30000})
@@ -363,8 +363,11 @@ async function findReceipt(hash,expiry){
  for(let i=0;i<16;i++){
  const r=await server.getTransaction(hash)
  if(r.status==='SUCCESS')return r
- if(r.status==='NOT_FOUND'&&expiry?.maxTime>0&&Number(r.latestLedgerCloseTime)>expiry.maxTime&&Number(r.oldestLedgerCloseTime)<=expiry.submittedAt)
- throw Object.assign(Error('The transaction expired without settling. You can review and try again.'),{failed:true})
+ if(r.status==='NOT_FOUND'){
+  const state=missingReceipt(r,expiry)
+  if(state==='unknown')throw Object.assign(Error('This transaction is outside the available history.'),{code:'HISTORY_GAP'})
+  if(state==='expired')throw Object.assign(Error('The transaction expired without settling. You can review and try again.'),{failed:true})
+ }
  if(r.status==='FAILED')throw Object.assign(Error('Transaction failed on Stellar.'),{failed:true})
  await new Promise(resolve=>setTimeout(resolve,1500))
  }

@@ -41,7 +41,7 @@ function sample(){
  return {...blank(),cash:832050,lent:960000,cap:840000,xlm:2400,price:.2,reserve:150000,items,escrows:[{id:'a',name:'Website redesign',amount:120000,date:date(7),status:'Funded'}],events:[['Incoming payment',245000,0],['Deposit',150000,-2],['Design invoice',72000,-4],['Incoming payment',380000,-6]].map(([name,amount,day],id)=>({name,amount,date:date(day),id:String(id),kind:day===0||day===-6?'Received':day===-2?'Savings':'Payment'}))}
 }
 let data=trying?sample():JSON.parse(localStorage.getItem(key)||'null')||(live?blank():sample())
-let ready=!live,error='',pending=false,period=7
+let ready=!live,planReady=!live,error='',pending=false,period=7
 const save=()=>!trying&&localStorage.setItem(key,JSON.stringify(data))
 if(!live&&!home)save()
 const receiptAmount=receipt=>String(receipt.stroops).padStart(8,'0').replace(/(\d{7})$/,'.$1')
@@ -67,6 +67,13 @@ function gauge(ratio){
 }
 const cardTitle=(i,title,end='')=>`<div class="cardtitle"><span class="ic">${icon(i)}</span>${title}<aside>${end}</aside></div>`
 const value=n=>ready?money(n):'—'
+function coverageNotice(a){
+ if(!ready)return error?'Refresh your balances to see coverage.':'Checking balances…'
+ if(!planReady)return 'Refresh your cash plan to see coverage.'
+ if(live&&data.unset)return 'Set your reserve to see coverage.'
+ if(live&&data.savedDue!==String(BigInt(a.due)*100000n))return 'Check your unpaid bills before estimating coverage.'
+ return ''
+}
 function cards(){
  const a=assess(portfolio())
  const segments=[['Wallet',data.cash,'#008c70'],['Blend savings',data.lent,'#a6e57b'],['XLM',a.xlmValue,'#ffad66']]
@@ -74,7 +81,7 @@ function cards(){
  ${live?'<p>Tracked USDC and priced XLM</p>'+link('View wallet','/wallet/','soft','Wallet'):`<div class="gain">${icon('TrendingUp')} ${period===7?'+8.24%':'+14.62%'} <span>past ${period} days · sample</span></div>${lineChart()}`}</section>
  <section>${cardTitle('Layers','Asset allocation')}<div class="stack">${segments.map(([,n,c])=>'<div style="background:'+c+';width:'+100*n/(a.total||1)+'%"></div>').join('')}</div>
  ${segments.map(([name,n,c])=>`<div class="row asset"><span class="dot" style="background:${c}"></span>${name}<b>${ready&&name==='XLM'&&!portfolio().price?'Unpriced':value(n)}</b></div>`).join('')}</section>
- <section class="dark">${cardTitle('ShieldCheck','Payment coverage',action('','coverage','Info','bare').replace('<button ','<button aria-label="About coverage" '))}${gauge(ready?a.coverage:null)}<div class="row caption">${ready?a.gap?money(a.gap)+' shortfall':a.required?money(a.required)+' committed':'No payments scheduled':'Checking balances'}${link('Stress test','/simulator/','tiny')}</div></section></div>`
+ <section class="dark">${cardTitle('ShieldCheck','Payment coverage',action('','coverage','Info','bare').replace('<button ','<button aria-label="About coverage" '))}${coverageNotice(a)?'<p>'+coverageNotice(a)+'</p>':gauge(a.coverage)+'<div class="row caption">'+(a.gap?money(a.gap)+' shortfall':a.required?money(a.required)+' committed':'No payments scheduled')+link('Stress test','/simulator/','tiny')+'</div>'}</section></div>`
 }
 function landing(){
  return `<div class="hero"><div class="stellar"><span class="star">✳</span> Built on Stellar</div><h1>Can I save this much<br><em>and still make payroll?</em></h1><p>Add your bills and choose how much to keep for emergencies. Headroom checks what you can deposit into Blend on Stellar.</p><div class="actions">${link('Try without a wallet','/try/','lime','LayoutGrid')}${link('Connect wallet','/wallet/','ghost','Wallet')}</div></div>
@@ -93,6 +100,7 @@ function paymentsPanel(all=false){
  return `<section><div class="row"><h2>${all?'Payment schedule':'Upcoming payments'}</h2>${all?action('Add payment','new','Plus','soft'):link('View all','/payments/','soft')}</div>${rows(all?[...due(),...data.items.filter(i=>i.status!=='Due')]:due().slice(0,4),'pay')}</section>`
 }
 function summary(a){
+ if(!planReady)return '<section><h2>How much can I save?</h2>'+pair('In your wallet',value(data.cash))+pair('Unpaid bills on this device',money(a.due))+'<p>'+coverageNotice(a)+'</p></section>'
  const missing=live&&data.unset
  const needsReview=live&&ready&&data.savedDue!==String(BigInt(a.due)*100000n)
  return `<section><h2>How much can I save?</h2>${pair('In your wallet',value(data.cash))}${pair('Unpaid bills',money(a.due))}${pair('Emergency reserve',missing?'Not set':value(data.reserve))}<hr>${pair(a.toRecover?'Cash needed':'Free to save',missing||needsReview?'—':value(a.toRecover||a.investable))}
@@ -100,7 +108,7 @@ function summary(a){
  ${missing?link('Choose a reserve','/settings/','primary full'):needsReview?action('Check bill total','deposit','ShieldCheck','primary full'):a.toRecover?action('Review withdrawal','withdraw','ArrowDownLeft','soft full'):action('Review a deposit','deposit','ShieldCheck','primary full')}</section>`
 }
 function overview(a){
- return heading(live?'Your cash plan':'Studio cash plan',!ready?'Checking your wallet…':live&&data.unset?'Choose how much cash to keep for emergencies.':live&&data.savedDue!==String(BigInt(a.due)*100000n)?'Confirm your unpaid bills before saving.':a.toRecover?'You need '+money(a.toRecover)+' more in your wallet to cover bills and your reserve.':money(a.investable)+' left after bills and your reserve.',action('Export','export','Download','ghost')+action('New payment','new','Plus','lime'))+'<div class="split">'+summary(a)+paymentsPanel()+'</div>'+cards()
+ return heading(live?'Your cash plan':'Studio cash plan',!planReady?(error?'Your cash plan is unavailable.':'Checking your wallet…'):live&&data.unset?'Choose how much cash to keep for emergencies.':live&&data.savedDue!==String(BigInt(a.due)*100000n)?'Confirm your unpaid bills before saving.':a.toRecover?'You need '+money(a.toRecover)+' more in your wallet to cover bills and your reserve.':money(a.investable)+' left after bills and your reserve.',action('Export','export','Download','ghost')+action('New payment','new','Plus','lime'))+'<div class="split">'+summary(a)+paymentsPanel()+'</div>'+cards()
 }
 function savings(a){
  return heading('Savings','Check what you can deposit after bills and your reserve.',action('Withdraw','withdraw','ArrowDownLeft','ghost')+action('Deposit','deposit','Plus','lime'))+`<div class="split"><section>${cardTitle('Landmark','Blend V2 · USDC')}<div class="amount">${value(data.lent)}</div><p>USDC supplied without collateral</p><hr>${pair('Estimated recoverable',value(a.recoverable))}${pair('Pool utilization',ready?(live?(data.util*100).toFixed(2):'72.40')+'%':'—')}${pair('Variable supply APY',ready?(live?(data.apy*100).toFixed(2):'5.20')+'%':'—')}<p>${live?'The estimate excludes collateral. Each withdrawal needs a fresh simulation. Interest varies and deposits carry protocol risk.':'Sample rates and liquidity. Demo deposits move between balances without accruing interest.'}</p>${action('Check withdrawal','withdraw','ScanLine','soft')}</section>${summary(a)}</div>`
@@ -116,19 +124,30 @@ function forecast(){
  for(const k of ['loss','shock','extra']){inputs[k]=Number($('#'+k).value);$('#'+k+'Out').textContent=inputs[k]+(k==='extra'?' USDC':'%')}
  inputs.extra*=100
  const a=assess(portfolio(),inputs)
+ if(coverageNotice(a)){
+  $('#result').innerHTML='<h2>Estimated coverage</h2><p>'+coverageNotice(a)+'</p>'+link('Review cash plan','/overview/','lime')
+  $('#forecast').textContent='Payment estimates will appear once your cash plan is ready.'
+  return
+ }
  $('#result').innerHTML='<h2>Estimated coverage</h2>'+gauge(ready?a.coverage:null)+pair('Portfolio value',value(a.total))+pair('XLM value',live&&!portfolio().price?'Unpriced':value(a.xlmValue))+pair('Accessible USDC',value(a.liquid))+pair('Required',money(a.required))+pair(a.gap?'Shortfall':'Surplus',value(Math.abs(a.liquid-a.required)))
  let balance=a.liquid-data.reserve-inputs.extra
  $('#forecast').innerHTML=due().map(i=>{balance-=i.amount;return pair(esc(i.name)+' · '+pretty(i.date),!ready?'—':balance>=0?'Covered':money(-balance)+' short')}).join('')||'<p>Add a scheduled payment to test coverage.</p>'
 }
 
 function wallet(){
- return heading('Wallet','Connect to Stellar testnet or try the full cash planning flow with sample funds.')+`<div class="split"><section><h2>${live?'Connected account':'Connect a testnet wallet'}</h2>${live?`<p class="break">${esc(mode)}</p>${action('Copy address','copy','Copy','soft')}${pair('Blend test USDC',value(data.cash))}${pair('XLM',ready?data.xlm.toFixed(4):'—')}${pair('Reflector · XLM / USD',ready?oracleText():'Checking price…')}${pair('Collateral excluded',value(data.collateral||0))}${action('Refresh balances','refresh','RefreshCw','primary')}`:`<p>Use a Stellar testnet wallet, or create a passkey wallet and use Varial or Freighter to sign its fee-paying transactions.</p>${action('Create passkey wallet','create','Fingerprint','primary full')}${action('Use existing passkey','passkey','LockKeyhole','soft full')}${action('Connect Varial / Freighter','freighter','Wallet','soft full')}`}<p>Fund your wallet with the Blend test pool’s USDC asset. Passkey wallets use a separate Varial or Freighter account for testnet network fees.</p><a class="inline" href="https://testnet.blend.capital" target="_blank" rel="noreferrer">Open Blend testnet</a></section><section class="dark"><h2>Demo workspace</h2><p>Explore Headroom with a sample treasury. Changes are saved in this browser, separate from your testnet account.</p>${link(live?'Disconnect and use demo':'Open demo','/overview/?demo','lime','LayoutGrid')}</section></div>`
+ return heading('Wallet','Connect to Stellar testnet or try the full cash planning flow with sample funds.')+`<div class="split"><section><h2>${live?'Connected account':'Connect a testnet wallet'}</h2>${live?`<p class="break">${esc(mode)}</p>${action('Copy address','copy','Copy','soft')}${pair('Blend test USDC',value(data.cash))}${pair('XLM',ready?data.xlm.toFixed(4):'—')}${pair('Reflector · XLM / USD',ready?oracleText():'Checking price…')}${pair('Collateral excluded',value(data.collateral||0))}${action('Refresh balances','refresh','RefreshCw','primary')}`:`<p>Use a Stellar testnet wallet, or create a passkey wallet and use Varial or Freighter to sign its fee-paying transactions.</p>${action('Create passkey wallet','create','Fingerprint','soft full')}${action('Use existing passkey','passkey','LockKeyhole','soft full')}${action('Connect Varial / Freighter','freighter','Wallet','primary full')}`}<p>Fund your wallet with the Blend test pool’s USDC asset. Passkey wallets use a separate Varial or Freighter account for testnet network fees.</p><a class="inline" href="https://testnet.blend.capital" target="_blank" rel="noreferrer">Open Blend testnet</a></section><section class="dark"><h2>Demo workspace</h2><p>Explore Headroom with a sample treasury. Changes are saved in this browser, separate from your testnet account.</p>${link(live?'Disconnect and use demo':'Open demo','/overview/?demo','lime','LayoutGrid')}</section></div>`
 }
 function settings(){
  return heading('Settings','Manage the cash you want to keep available.')+`<div class="split"><section><h2>Cash policy</h2><form data-form="policy">${field('Minimum cash reserve (USDC)','amount','number',data.reserve/100)}<p>${live?'This is the cash you want to keep after paying bills. Sign to save it on Stellar.':'Headroom uses this demo reserve when checking payments and suggested deposits.'}</p><button class="btn primary">Save policy</button></form></section><section><h2>Workspace</h2><p>${live?short(mode):'Sample treasury · stored on this device'}</p>${link('Manage wallet','/wallet/','soft full','Wallet')}${live?action('View on-chain reserve','viewfloor','ShieldCheck','soft full'):''}${link('Guide','/guide/','soft full','BookOpen')}${!live?action('Reset demo','reset','RefreshCw','full soft'):''}</section></div>`
 }
+function unresolved(){
+ return (data.unresolved||[]).map(p=>'<section><h2>Unverified '+esc(p.type)+'</h2><p>Check your wallet before repeating this action.</p>'+transactionLink(p)+'</section>').join('')
+}
+function transactionLink(p){
+ return '<p class="break">'+esc(p.hash)+'</p><a class="btn soft full" target="_blank" rel="noreferrer" href="https://stellar.expert/explorer/testnet/tx/'+encodeURIComponent(p.hash)+'">View on Stellar Expert</a>'
+}
 function activity(){
- return heading('Activity','Review transfers and changes to your savings.',action('Export CSV','export','Download','lime'))+'<section><div class="row"><h2>Transaction history</h2><select id="filter"><option>All</option><option>Payment</option><option>Savings</option><option>Received</option><option>Escrow</option></select></div><div id="history">'+rows(data.events,'event')+'</div></section>'
+ return heading('Activity','Review transfers and changes to your savings.',action('Export CSV','export','Download','lime'))+unresolved()+'<section><div class="row"><h2>Transaction history</h2><select id="filter"><option>All</option><option>Payment</option><option>Savings</option><option>Received</option><option>Escrow</option></select></div><div id="history">'+rows(data.events,'event')+'</div></section>'
 }
 function escrow(){
  const watched=(data.watchedEscrows??[]).map(({id,title})=>
@@ -185,18 +204,24 @@ function toast(msg){
 const network=()=>import('./stellar.js')
 async function refresh(){
  if(!live)return
- ready=false
+ ready=false;planReady=false
  try{
   const chain=await network()
-  const [balances,plan]=await Promise.all([chain.balances(mode),chain.readDepositPlan(mode)])
+  const [wallet,policy]=await Promise.allSettled([chain.balances(mode),chain.readDepositPlan(mode)])
+  if(wallet.status==='rejected')throw wallet.reason
+  Object.assign(data,wallet.value)
+  ready=true
+  if(policy.status==='rejected')throw policy.reason
+  const plan=policy.value
   const terms=depositTerms(plan,assess(data).due)
-  Object.assign(data,balances,{cash:terms.cash,reserve:terms.reserve??0,unset:terms.reserve===null,savedDue:plan.due})
-  ready=true;error=''
+  Object.assign(data,{cash:terms.cash,reserve:terms.reserve??0,unset:terms.reserve===null,savedDue:plan.due})
+  planReady=true;error=''
  }
- catch(e){error='Could not load Stellar balances. Check the connection and retry.'}
+ catch(e){error=ready?'Could not load your cash plan. You can still withdraw from Blend.':'Could not load Stellar balances. Check the connection and retry.'}
  if(!modal.open)render()
 }
-function check(){
+function check(type){
+ if(ready&&!planReady&&type!=='Withdraw')throw Error('Refresh your cash plan and try again.')
  if(!ready)throw Error('Refresh your wallet and try again.')
  if(data.pending)throw Error('Check the pending transaction before continuing.')
 }
@@ -227,7 +252,7 @@ function finalize(p){
  save()
 }
 async function execute(type,amount,item,plan){
- check()
+ check(type)
  const p={type,amount,id:item?.id,recipient:item?.recipient,plan,guarded:live&&type!=='Withdraw'}
  if(live){
  try{
@@ -259,7 +284,10 @@ async function paymentPlan(item){
 }
 async function showPay(item){
  let note='',buttons=''
- if(item.status==='Due'){
+ if(item.status==='Due'&&data.unresolved?.some(p=>p.type==='Payment'&&p.id===item.id)){
+  note='An earlier payment is unverified. Check Activity and your wallet before scheduling another payment.'
+  buttons=link('Review Activity','/activity/','primary full')+action('Remove payment','remove:'+item.id,'','soft full')
+ }else if(item.status==='Due'){
  try{
  check()
  const needed=await paymentPlan(item)
@@ -328,7 +356,7 @@ async function depositStep(stage,amount){
   const content=(message?'<p role="alert">'+message+'</p>':'')+breakdown
   if(!terms.maximum)return show('Keep this cash available',content+'<p>There’s no extra cash to deposit right now.</p>'+link('Review payments','/payments/','soft full'))
   return show(changed?'Your limit changed':'How much can I save?',content+
-   field('Deposit amount (USDC)','amount','number',message||trying&&trial.stage==='changed'?terms.maximum/100:'')+
+   field('Deposit amount (USDC)','amount','number',message?Math.min(amount,terms.maximum)/100:'')+
    action('Use maximum','max:'+terms.maximum,'','soft tiny'),'review:deposit','Review deposit')
  }
  move({...data},'Deposit',amount)
@@ -377,6 +405,7 @@ async function handle(command,form){
  if(act==='menu')return show('Menu',[...nav,['escrow','Escrow','LockKeyhole'],['settings','Settings','Settings'],['guide','Guide','BookOpen']].map(([p,n,i])=>link(n,route(p),'soft full',i)).join(''))
  if(act==='close'){modal.close();render();return}
  if(act==='period'){period=period===7?30:7;render();return}
+ if(act==='coverage'&&coverageNotice(a))return show('Payment coverage','<p>'+coverageNotice(a)+'</p>')
  if(act==='coverage')return show('Payment coverage',pair('Wallet',value(data.cash))+pair('Estimated recoverable',value(a.recoverable))+pair('Payments and reserve',money(a.required))+'<p>Estimated available USDC divided by required cash. XLM and pending escrow releases are excluded. Liquidity can change before execution.</p>'+link('Run stress test','/simulator/','primary full'))
  if(act==='new'||act==='newescrow')return show(act==='new'?'New payment':'Demo agreement',field('Description','name')+(live?field('Recipient Stellar address','recipient'):'')+field('Amount (USDC)','amount','number')+field('Due date','date','date',date(1))+'<p>Saved for manual review. No automatic transfer.</p>',act==='new'?'schedule':'agreement',act==='new'?'Schedule payment':'Create demo escrow')
  if(act==='schedule'||act==='agreement'){
@@ -392,6 +421,7 @@ async function handle(command,form){
  if(act==='remove')return show('Remove payment?','<p>'+esc(item.name)+' will be removed from your commitments.</p>'+action('Remove','delete:'+id,'','primary full'))
  if(act==='delete'&&item.status==='Due'&&!data.pending)data.items=data.items.filter(i=>i!==item)
  if(act==='send'){
+ if(data.unresolved?.some(p=>p.type==='Payment'&&p.id===item.id))return showPay(item)
  if(live)await refresh()
  check()
  if(await paymentPlan(item))return showPay(item)
@@ -411,6 +441,7 @@ async function handle(command,form){
  if(act==='escrowfund'&&live&&inspectedEscrow){
  check()
  const {reviewed}=await (await network()).prepareEscrowFunding(inspectedEscrow.id,mode)
+ if(coverageNotice(assess(data)))throw Error(coverageNotice(assess(data)))
  if(BigInt(reviewed.amount)>BigInt(assess(portfolio()).investable)*100000n)
  throw Error('This deposit would use cash set aside for payments or the reserve.')
  reviewedFunding=reviewed
@@ -424,6 +455,7 @@ async function handle(command,form){
  const reviewed=reviewedFunding
  await refresh()
  check()
+ if(coverageNotice(assess(data)))throw Error(coverageNotice(assess(data)))
  if(BigInt(reviewed.amount)>BigInt(assess(portfolio()).investable)*100000n)
  throw Error('This deposit would use cash set aside for payments or the reserve.')
  const p={type:'EscrowFunding',reviewed}
@@ -527,12 +559,12 @@ async function handle(command,form){
   return depositStep('confirm',quote.amount)
  }
  if(act==='withdraw'){
-  check()
+  check('Withdraw')
   return show('Withdraw from Blend',pair('Estimated available',money(a.recoverable))+field('Amount (USDC)','amount','number',item?await paymentPlan(item)/100:'')+action('Use maximum','max:'+a.recoverable,'','soft tiny'),'review:withdraw','Review withdrawal')
  }
  if(act==='max'){$('dialog input').value=Number(id)/100;return}
  if(act==='review'&&id==='withdraw'){
-  check()
+  check('Withdraw')
   const amount=cents(form.amount)
   move({...data},'Withdraw',amount)
   if(live)await (await network()).transact(mode,'Withdraw',amount,null,true)
@@ -540,7 +572,7 @@ async function handle(command,form){
  }
  if(act==='Withdraw'){
   if(live)await refresh()
-  check();move({...data},act,Number(id));return execute(act,Number(id))
+  check('Withdraw');move({...data},act,Number(id));return execute(act,Number(id))
  }
  if(act==='clear'){render();return}
  if(act==='policy'){
@@ -563,8 +595,10 @@ async function handle(command,form){
  }
  if(act==='copy'){await navigator.clipboard.writeText(mode);toast('Address copied');return}
  if(act==='refresh')return refresh()
- if(act==='reconcile'){
+ if(act==='reconcile'||act==='archive'){
  const p=data.pending
+ if(!p||act==='archive'&&id!==p.hash)throw Error('Transaction changed. Refresh and check again.')
+ if(act==='archive'&&form.suffix.trim()!==p.hash.slice(-6))throw Error('Check the last six characters of the transaction ID.')
  try{
  const item=data.items.find(i=>i.id===p.id)
  const chain=await network()
@@ -576,7 +610,22 @@ async function handle(command,form){
   ?await chain.confirmEscrowMilestone(p.hash,p.expiry,p.expectedCall)
   :await chain.confirm(p.hash,{...p,id:mode,recipient:p.recipient??item?.recipient})
  finalize({...p,amount:receipt.amount,receipt})
- }catch(e){if(e.failed){delete data.pending;save();render()}throw e}
+ modal.close()
+ }catch(e){
+  if(e.code==='HISTORY_GAP'){
+   if(act!=='archive')return show('Check your wallet history',
+    '<p>Stellar no longer has enough recent history to confirm this '+esc(p.type)+' here. Check your wallet and the explorer. Repeating it could move funds twice.</p>'+
+    transactionLink(p)+'<p>Archiving keeps this in Activity as unverified. It does not mark it paid or send it again.</p>'+
+    field('After checking, enter the last six characters of the transaction ID','suffix'),'archive:'+p.hash,'Archive as unverified')
+   data.unresolved=[p,...(data.unresolved||[])]
+   delete data.pending
+   save();modal.close();render()
+   toast('Archived as unverified in Activity.')
+   return refresh()
+  }
+  if(e.failed){delete data.pending;save();modal.close();render()}
+  throw e
+ }
  return refresh()
  }
  if(act==='export'){
@@ -589,7 +638,7 @@ async function dispatch(act,form,button){
  if(pending)return
  pending=true
  const original=button?.innerHTML
- if(button&&['feedback','freighter','create','passkey','deposit','syncDue','Deposit','Withdraw','refresh','review','send','reconcile','inspect','sampleescrow','openescrow','viewfloor','setfloor','pay','escrowsign','escrowrelease','escrowreleasesign','escrowfund','escrowfundsign'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
+ if(button&&['feedback','freighter','create','passkey','deposit','syncDue','Deposit','Withdraw','refresh','review','send','reconcile','archive','inspect','sampleescrow','openescrow','viewfloor','setfloor','pay','escrowsign','escrowrelease','escrowreleasesign','escrowfund','escrowfundsign'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
  try{
  const update=async()=>{
  if(!home&&!trying){
