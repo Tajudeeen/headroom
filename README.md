@@ -1,8 +1,39 @@
 # Headroom
 
-Headroom helps Stellar users see how much USDC they can put into savings while keeping upcoming payments and a cash reserve covered.
+**How much USDC can I deposit and still make payroll?**
 
-The demo uses sample balances. The testnet workspace reads Blend V2 and Reflector and includes wallet-signed USDC transfers. The Escrow screen can inspect live Trustless Work single-release contracts on testnet. Escrow creation and release are simulated in the demo. Cash reserve rules run in the app. The funded classic-account testnet flow has verified ledger receipts below. Browser passkey signing still needs end-to-end verification.
+Headroom checks what a small team owes and how much cash it wants to keep for emergencies before it deposits USDC into Blend on Stellar.
+
+## Try it without a wallet
+
+Run the app below and open [Overview](http://localhost:4173/overview/?demo). If you have used the demo before, reset the sample in Settings first.
+
+1. Choose **Review a deposit → Use maximum → Review deposit**. Of $8,320.50 in cash, $5,275 is due and $1,500 stays in reserve. That leaves $1,545.50.
+2. Click **Try adding a $500 bill**. No money moves. The new limit is $1,045.50.
+3. Review and confirm the smaller deposit. The demo wallet keeps $7,275 for bills and emergencies. The extra bill stays in the demo until removed or reset.
+
+## Full Orbit · December 22, 2026
+
+[Earlier work at 24421e2](https://github.com/Tajudeeen/headroom/tree/24421e2d23a282975e9b058783024808adcc651c) included the dashboard, reserve policy, direct Blend transactions and escrow. That deposit path relied on local planning. The new [deposit guard](contracts/deposit-guard/src/lib.rs) verifies the exact wallet balance, saved payment total and reserve inside the same transaction that supplies USDC to Blend. It rejects a stale quote even if the browser missed an update.
+
+### What settled on Stellar testnet
+
+A disposable classic wallet started with 1,000 test USDC. [Deploy receipt](https://stellar.expert/explorer/testnet/tx/ddfd5ab87cb7a31d56f34099851ad9de7c8f42f6190492db0defe5337934f2b5) · [Contract](https://stellar.expert/explorer/testnet/contract/CBXNCPSV4N4V2M3DXLKSJJABA72PXX4JYC6ZH3LAHQOUHXJCOLV2AZ43)
+
+| Action | Result |
+| --- | --- |
+| Set aside [200 for emergencies](https://stellar.expert/explorer/testnet/tx/9e7b3374d68afa197dbe2a80c36e61a136b674c3599bb502ada2d25294c47da2) and [500 for bills](https://stellar.expert/explorer/testnet/tx/803e6c97d0aae2ba9bb68b43fbf5599b088aba29dbfd7ff19fbf792ae3280b4e) | A 300 deposit passed simulation. |
+| [Increase bills to 550](https://stellar.expert/explorer/testnet/tx/e8a852d34d8667f52c599d0d56dcb21144edfb6c0ab3370567fb31014003d405) | The old 300 quote failed simulation with error 3. A fresh 250.01 request failed with error 4. Neither was submitted. |
+| [Deposit 250 into Blend](https://stellar.expert/explorer/testnet/tx/7eb993848cc788e03b39ee3288218168c1a424a41392efef03f02a4d39e14d44) | Ledger 6389831 left 750 USDC. |
+| [Pay 550 to a second wallet](https://stellar.expert/explorer/testnet/tx/c1e4fa31197ad934384281ffd08a9098ae13b73646353920fa9b75e367776223) | Ledger 6389832 left exactly 200 USDC. |
+
+After installing dependencies, run `node verify-deposit.mjs` with Node 24 to check both calls and token events while RPC history is available. Older receipts remain linked above. Run `cargo test --locked --manifest-path contracts/deposit-guard/Cargo.toml` for the local regression test with a mock pool. Build with Stellar CLI 30.1.0 using `stellar contract build` inside the contract directory.
+
+### What the protection covers
+
+Set the reserve in Settings, add bills in Payments and choose Deposit. The wallet signs a separate update whenever the saved total needs to change. The aggregate and reserve are public. Bill names and dates stay in this browser. Check other devices before lowering the total. After a payment, review the remaining total before the next deposit. Saving a total moves no funds.
+
+Only deposits routed through this guard check the saved bills. Unsaved changes, missing bills, other apps and direct wallet transfers are outside this protection. Deposits carry lending and liquidity risk. The test used SDK signatures. Browser wallet signing and independent user testing remain open.
 
 ## Passkey wallet on testnet
 

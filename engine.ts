@@ -49,3 +49,18 @@ export function move(data: Treasury,type: "Deposit" | "Withdraw",amount: number)
  data.lent+=delta
  data.cap+=delta
 }
+
+// Compare the exact ledger values, even when two balances display the same cents.
+export type CashPlan = { cash: string; reserve: string | null; due: string | null }
+export function depositTerms(plan: CashPlan, bills: number) {
+ const valid = (n: string) => /^\d+$/.test(n) && BigInt(n) <= BigInt(Number.MAX_SAFE_INTEGER) * 100000n
+ if (!Number.isSafeInteger(bills) || bills < 0 || !valid(plan.cash) ||
+     (plan.reserve !== null && !valid(plan.reserve)) || (plan.due !== null && !valid(plan.due))) {
+   throw Error('Check your balance and payment amounts.')
+ }
+ const cash = Number(BigInt(plan.cash) / 100000n)
+ const reserve = plan.reserve === null ? null : Number((BigInt(plan.reserve) + 99999n) / 100000n)
+ const synced = plan.due === String(BigInt(bills) * 100000n)
+ const maximum = reserve === null || !synced ? 0 : Math.max(0, cash - reserve - bills)
+ return { cash, reserve, synced, maximum }
+}
