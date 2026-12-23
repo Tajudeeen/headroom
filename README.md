@@ -37,6 +37,21 @@ Set the reserve in Settings, add bills in Payments and choose Deposit. The walle
 
 Only deposits routed through this guard check the saved bills. Unsaved changes, missing bills, other apps and direct wallet transfers are outside this protection. Deposits carry lending and liquidity risk. The test used SDK signatures.
 
+## Browser wallet results
+
+December 23, 2026 · [Tested source](https://github.com/Tajudeeen/headroom/tree/d5c4aa94a4b9e36922368c8c20af2eae3eff6bf1) · Local production build · Stellar testnet
+
+| Signing path | Starting USDC | Reserve | Bills | Blend deposit | Payment | Cash left |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Firefox 153 with Freighter 5.49.0 | 1,000 | [200](https://stellar.expert/explorer/testnet/tx/531886996698cfc5ca6e79212e764f841bdd6df2ab0633fb0eb23a78bb465f2c) | [550](https://stellar.expert/explorer/testnet/tx/d9a59a770d6846a4ea153fea562086283ec76f7d5e2ff4ea4872da0c11635a14) | [250](https://stellar.expert/explorer/testnet/tx/b8f76f07d6e2bb6cef132d424310ccfa5b60ae3f5420a9238981d772ba2b7ab6) | [550](https://stellar.expert/explorer/testnet/tx/62e6de232011f6e35aadf8f3132532b0b26149a23d8d792f868b1fe9583b65ea) | 200 |
+| Chromium with a virtual passkey | 10 | [2](https://stellar.expert/explorer/testnet/tx/aaf8e4140b94f54036ee449b318a99b82d7cbf1f9faa2dc03fd491519ca25de2) | [5](https://stellar.expert/explorer/testnet/tx/31f12b46b31e86a905df35f5ff45ce12aa65899a86d8ff3263e80cd6efe53df4) | [3](https://stellar.expert/explorer/testnet/tx/a196da8dbb33b4691775c1230557eb0bdf5c885f77da4158f9fa69b0197cba31) | [5](https://stellar.expert/explorer/testnet/tx/50838f4ef3283879a36094f0a3c5bc7bced80750d08ba80536b7f8948e6f584b) | 2 |
+
+**Freighter.** Headroom blocked 250.01 before signing. Cancelling the 250 request in Freighter left Activity empty. Retrying produced one deposit at ledger 6394703. The payment reached a separate wallet at ledger 6394707. Activity matched both ledger records. The bill was marked paid, and the app requested a review of the saved total before another deposit.
+
+**Passkey.** Chromium used a virtual WebAuthn authenticator to authorize the [smart wallet](https://stellar.expert/explorer/testnet/tx/5dd1986242f466b1c3ece19f497b32db0380996b43e1b569b8a99314361258a4) operations. A test adapter used a separate account and the Stellar SDK to sign the fee envelopes. Headroom blocked 3.01 before signing. The 3 deposit and 5 payment settled on testnet. A physical passkey paired with the Freighter fee prompt remains unverified.
+
+These runs used disposable accounts. They establish transaction behavior in the tested browsers. Independent user testing and the public deployment check remain separate.
+
 ## Remaining work
 
 The [merged version](https://github.com/Tajudeeen/headroom/commit/f50bd6be3251e31f6e095cd1f07be6b4e502da65) passed 16 app tests, the Rust deposit guard test, type checking and the production build. The wallet-free demo was tested in Chromium at 390 and 1,440 pixels wide. The testnet run verified the deposit and payment with a disposable account.
@@ -44,7 +59,9 @@ The [merged version](https://github.com/Tajudeeen/headroom/commit/f50bd6be3251e3
 ### Before the Full Orbit submission
 
 - [ ] **Check the public demo.** Open the deployed app in a fresh mobile browser without signing in. Complete the $500 bill example, reset it and add the verified public link above.
-- [ ] **Test browser signing.** Use a funded testnet wallet to save a reserve and bill total. Cancel a deposit, retry, pay a second wallet and match both receipts in Activity. Repeat with a device passkey and a separate fee payer.
+- [x] **Test Freighter signing.** [Verified cancellation, retry, deposit, payment and Activity receipts](#browser-wallet-results).
+- [ ] **Check physical passkey signing.** Repeat with a device passkey and the Freighter fee prompt, including cancellation and retry.
+- [ ] **Handle missing wallets.** In Chromium without the extension, Connect still showed “Checking…” after ten seconds with no guidance. Offer installation help and a way back to the demo.
 - [ ] **Test with three people who pay contractors in USDC.** Have each person calculate a deposit limit with their usual method and with Headroom. Use the same anonymized bills for both attempts, vary the order and add a late bill. Record time, mistakes and whether they can explain the new limit without help.
 - [ ] **Check the submission.** Include the public demo, the code changes and the testnet receipts. Open each link while signed out and confirm the submission on DoraHacks.
 
@@ -118,7 +135,7 @@ In a funded testnet run, the guard rejected a deposit before the wallet set a re
 
 ### Soroban reserve policy
 
-The reserve policy pins one Stellar asset at deployment. A wallet owner sets its own minimum balance and authorizes each guarded payment. The policy rejects a payment if the post-payment balance would fall below that minimum. It does not take custody or govern direct wallet transfers, lending deposits, or payments made through other contracts. A missing policy blocks guarded payments. On the testnet workspace, Settings signs a floor update and Headroom routes scheduled USDC payments through the policy contract. The app verifies the settled contract call and transfer before marking a payment paid. Browser passkey signing still needs a funded end-to-end run.
+The reserve policy pins one Stellar asset at deployment. A wallet owner sets its own minimum balance and authorizes each guarded payment. The policy rejects a payment if the post-payment balance would fall below that minimum. It does not take custody or govern direct wallet transfers, lending deposits, or payments made through other contracts. A missing policy blocks guarded payments. On the testnet workspace, Settings signs a floor update and Headroom routes scheduled USDC payments through the policy contract. The app verifies the settled contract call and transfer before marking a payment paid. The browser tests above cover Freighter and a virtual passkey. Physical device verification remains open.
 
 Run the contract tests and build the WASM with Rust, the `wasm32v1-none` target, and Stellar CLI.
 
@@ -141,7 +158,7 @@ The live wallet and simulator show the timestamp of the most recent usable Refle
 
 ### Funded passkey authorization evidence
 
-A disposable software WebAuthn credential deployed and reconnected a smart wallet. A separate classic testnet account signed the fee-paying transaction envelopes. The smart wallet received 0.05 Blend testnet USDC. The test exercised the app's deployment receipt verification and passkey authorization helpers with live Stellar transactions. Device authentication and the Freighter browser extension prompt still require a browser run.
+A disposable software WebAuthn credential deployed and reconnected a smart wallet. A separate classic testnet account signed the fee-paying transaction envelopes. The smart wallet received 0.05 Blend testnet USDC. The test exercised the app's deployment receipt verification and passkey authorization helpers with live Stellar transactions. See the [later browser tests](#browser-wallet-results) for the extension and virtual passkey results.
 
 | Action | Ledger | Receipt |
 | --- | ---: | --- |
