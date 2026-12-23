@@ -4,9 +4,11 @@
 
 Headroom checks what a small team owes and how much cash it wants to keep for emergencies before it deposits USDC into Blend on Stellar.
 
+[Payroll protection merged in PR #3](https://github.com/Tajudeeen/headroom/pull/3) · [Code changes](https://github.com/Tajudeeen/headroom/compare/24421e2...f50bd6b) · [Testnet receipts](#what-settled-on-stellar-testnet) · [Remaining work](#remaining-work)
+
 ## Try it without a wallet
 
-Run the app below and open [Overview](http://localhost:4173/overview/?demo). If you have used the demo before, reset the sample in Settings first.
+[Run the app locally](#run-locally) and open [Overview](http://localhost:4173/overview/?demo). If you have used the demo before, reset the sample in Settings first.
 
 1. Choose **Review a deposit → Use maximum → Review deposit**. Of $8,320.50 in cash, $5,275 is due and $1,500 stays in reserve. That leaves $1,545.50.
 2. Click **Try adding a $500 bill**. No money moves. The new limit is $1,045.50.
@@ -33,7 +35,22 @@ After installing dependencies, run `node verify-deposit.mjs` with Node 24 to che
 
 Set the reserve in Settings, add bills in Payments and choose Deposit. The wallet signs a separate update whenever the saved total needs to change. The aggregate and reserve are public. Bill names and dates stay in this browser. Check other devices before lowering the total. After a payment, review the remaining total before the next deposit. Saving a total moves no funds.
 
-Only deposits routed through this guard check the saved bills. Unsaved changes, missing bills, other apps and direct wallet transfers are outside this protection. Deposits carry lending and liquidity risk. The test used SDK signatures. Browser wallet signing and independent user testing remain open.
+Only deposits routed through this guard check the saved bills. Unsaved changes, missing bills, other apps and direct wallet transfers are outside this protection. Deposits carry lending and liquidity risk. The test used SDK signatures.
+
+## Remaining work
+
+The [merged version](https://github.com/Tajudeeen/headroom/commit/f50bd6be3251e31f6e095cd1f07be6b4e502da65) passed 16 app tests, the Rust deposit guard test, type checking and the production build. The wallet-free demo was tested in Chromium at 390 and 1,440 pixels wide. The testnet run verified the deposit and payment with a disposable account.
+
+### Before the Full Orbit submission
+
+- [ ] **Check the public demo.** Open the deployed app in a fresh mobile browser without signing in. Complete the $500 bill example, reset it and add the verified public link above.
+- [ ] **Test browser signing.** Use a funded testnet wallet to save a reserve and bill total. Cancel a deposit, retry, pay a second wallet and match both receipts in Activity. Repeat with a device passkey and a separate fee payer.
+- [ ] **Test with three people who pay contractors in USDC.** Have each person calculate a deposit limit with their usual method and with Headroom. Use the same anonymized bills for both attempts, vary the order and add a late bill. Record time, mistakes and whether they can explain the new limit without help.
+- [ ] **Check the submission.** Include the public demo, the code changes and the testnet receipts. Open each link while signed out and confirm the submission on DoraHacks.
+
+### Separate escrow work
+
+Creating a new agreement on testnet and confirming a funded escrow release in a browser wallet remain open. The payroll example works without escrow.
 
 ## Passkey wallet on testnet
 
@@ -58,7 +75,7 @@ Open http://localhost:4173.
 [Technology selection, acceptance checklist and delivery dates](ROADMAP.md)
 
 
-## Stellar testnet evidence
+## Earlier Stellar testnet evidence
 
 The same transaction builders Headroom uses were exercised with disposable, funded Stellar testnet accounts on December 10, 2026. The run deposited 1 test USDC to Blend V2, withdrew 0.9999999 test USDC from that position, and transferred 1 test USDC to a second funded account.
 
