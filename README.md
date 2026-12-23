@@ -4,7 +4,7 @@
 
 Headroom checks what a small team owes and how much cash it wants to keep for emergencies before it deposits USDC into Blend on Stellar.
 
-[Payroll protection merged in PR #3](https://github.com/Tajudeeen/headroom/pull/3) · [Code changes](https://github.com/Tajudeeen/headroom/compare/24421e2...f50bd6b) · [Testnet receipts](#what-settled-on-stellar-testnet) · [Remaining work](#remaining-work)
+[Payroll protection merged in PR #3](https://github.com/Tajudeeen/headroom/pull/3) · [Code changes](https://github.com/Tajudeeen/headroom/compare/24421e2...f50bd6b) · [Market research and alternatives](docs/market-research.md) · [Testnet receipts](#what-settled-on-stellar-testnet) · [Remaining work](#remaining-work)
 
 ## Try it without a wallet
 
