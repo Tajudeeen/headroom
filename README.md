@@ -8,7 +8,11 @@ Headroom checks what a small team owes and how much cash it wants to keep for em
 
 ## Try it without a wallet
 
-[Run the app locally](#run-locally) and open [Overview](http://localhost:4173/overview/?demo). If you have used the demo before, reset the sample in Settings first.
+[Try the guided $500 bill exercise](https://useheadroom.vercel.app/try/) · [Open the full workspace](https://useheadroom.vercel.app/overview/)
+
+The practice page starts fresh each time. It uses sample balances in memory and leaves your current wallet and saved workspace alone. You can give feedback at any point by closing the deposit dialog and choosing **Give feedback**. [How feedback works](feedback/README.md)
+
+For the full workspace, [run the app locally](#run-locally) and open [Overview](http://localhost:4173/overview/?demo). If you have used the demo before, reset the sample in Settings first.
 
 1. Choose **Review a deposit → Use maximum → Review deposit**. Of $8,320.50 in cash, $5,275 is due and $1,500 stays in reserve. That leaves $1,545.50.
 2. Click **Try adding a $500 bill**. No money moves. The new limit is $1,045.50.
@@ -61,7 +65,7 @@ The [merged version](https://github.com/Tajudeeen/headroom/commit/f50bd6be3251e3
 - [ ] **Check the public demo.** Open the deployed app in a fresh mobile browser without signing in. Complete the $500 bill example, reset it and add the verified public link above.
 - [x] **Test Freighter signing.** [Verified cancellation, retry, deposit, payment and Activity receipts](#browser-wallet-results).
 - [ ] **Check physical passkey signing.** Repeat with a device passkey and the Freighter fee prompt, including cancellation and retry.
-- [ ] **Handle missing wallets.** In Chromium without the extension, Connect still showed “Checking…” after ten seconds with no guidance. Offer installation help and a way back to the demo.
+- [x] **Handle missing wallets.** An extension check now offers wallet setup, retry and a wallet-free exercise. Tested in Chromium without an extension.
 - [ ] **Test with three people who pay contractors in USDC.** Have each person calculate a deposit limit with their usual method and with Headroom. Use the same anonymized bills for both attempts, vary the order and add a late bill. Record time, mistakes and whether they can explain the new limit without help.
 - [ ] **Check the submission.** Include the public demo, the code changes and the testnet receipts. Open each link while signed out and confirm the submission on DoraHacks.
 

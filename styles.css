@@ -12,3 +12,15 @@ label{display:block;margin:22px 0;font-size:15px;font-weight:540}input{display:b
 dialog .btn.full + .btn.full,
 dialog form .btn.tiny + .btn.full { margin-top: 12px; }
 dialog [role="alert"]:not(:empty) { color: #85430c; font-weight: 600; }
+
+.practice{max-width:580px;margin:0 auto;padding:24px 0}
+.practice .eyebrow{color:var(--green);font-size:14px;font-weight:650}
+.practice h1{font-size:clamp(29px,5vw,44px);letter-spacing:-.04em;line-height:1.08;margin:12px 0}
+.practice section{margin-top:22px}
+.practice .btn.full,.feedback+button{margin-top:12px}
+.practice .actions{justify-content:space-between;flex-wrap:wrap;margin-top:12px}
+.feedback select{display:block;width:100%;min-height:44px;border-radius:12px;margin-top:5px;font-size:16px}
+.feedback .consent{display:flex;align-items:center;gap:10px;font-size:14px}
+.feedback input[type=checkbox]{height:19px;width:19px;flex:none;margin:0;accent-color:var(--green)}
+.feedback p{font-size:13px}
+@media(max-width:520px){.practice{padding:0}.practice .actions .btn{padding:8px;font-size:13px}}

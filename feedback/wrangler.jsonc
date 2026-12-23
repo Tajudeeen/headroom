@@ -1,0 +1,8 @@
+{
+  "name":"headroom-feedback",
+  "main":"worker.mjs",
+  "compatibility_date":"2026-12-01",
+  "workers_dev":true,
+  "observability":{"enabled":false},
+  "kv_namespaces":[{"binding":"REPLIES","id":"c9185456e3b54bda9480a093744f0b0a"}]
+}

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Workspace from "../workspace";
 
 const screens = {
+  try: "Practice with sample USDC",
   overview: "Overview",
   savings: "Savings",
   payments: "Payments",

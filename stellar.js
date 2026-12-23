@@ -240,6 +240,8 @@ async function passkey(){
  return {kit,storage}
 }
 async function freighterAddress(){
+ const {isConnected}=await wallet.isConnected()
+ if(!isConnected)throw Object.assign(Error('We couldn’t detect Freighter or Varial. Open this page in a browser with the extension enabled, or try the sample studio.'),{code:'WALLET_UNAVAILABLE'})
  const {address,error}=await wallet.requestAccess()
  if(error||!address)throw Error('Connect a funded Varial or Freighter testnet account to sign and pay network fees.')
  if((await wallet.getNetwork()).networkPassphrase!==net.passphrase)throw Error('Select Stellar testnet in your wallet and try again.')

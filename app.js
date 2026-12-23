@@ -1,3 +1,4 @@
+import {feedbackFields,sendFeedback} from './trial.js'
 import {currentOraclePrice} from './oracle.ts'
 import {createIcons,LayoutGrid,Wallet,ArrowUpRight,ShieldCheck,Activity,ChartNoAxesCombined,Landmark,Plus,SlidersHorizontal,ChevronDown,ChevronRight,Menu,X,Copy,Download,Check,Clock3,CalendarDays,Settings,Send,ArrowDownLeft,ArrowUpRight as Out,HandCoins,LockKeyhole,FlaskConical,CircleCheck,Info,TrendingUp,ScanLine,Fingerprint,BriefcaseBusiness,Layers,ReceiptText,RefreshCw,BookOpen,History,Coins,Bell} from 'lucide'
 import {assess,cents,move,planPayment,depositTerms} from './engine.ts'
@@ -16,7 +17,8 @@ const short=s=>esc(s.slice(0,5)+'…'+s.slice(-5))
 const logo='<a class="brand" href="/" aria-label="Headroom home"><img src="/brand.svg" alt=""></a>'
 const action=(label,id,symbol='',style='')=>'<button type="button" class="btn '+style+'" data-act="'+id+'">'+(symbol?icon(symbol):'')+label+'</button>'
 const link=(label,path,style='',symbol='')=>'<a class="btn '+style+'" href="'+path+'">'+(symbol?icon(symbol):'')+label+'</a>'
-const mode=home?'':localStorage.getItem('floatAddress')||''
+const trying=page==='try'
+const mode=home||trying?'':localStorage.getItem('floatAddress')||''
 function oracleQuote(){
  return currentOraclePrice(data.oracle,Math.floor(Date.now()/1000))
 }
@@ -38,9 +40,9 @@ function sample(){
  const items=[['Team payroll',320000,2],['Studio rent',165000,5],['Cloud services',42500,9]].map(([name,amount,days],id)=>({id:String(id),name,amount,date:date(days),status:'Due'}))
  return {...blank(),cash:832050,lent:960000,cap:840000,xlm:2400,price:.2,reserve:150000,items,escrows:[{id:'a',name:'Website redesign',amount:120000,date:date(7),status:'Funded'}],events:[['Incoming payment',245000,0],['Deposit',150000,-2],['Design invoice',72000,-4],['Incoming payment',380000,-6]].map(([name,amount,day],id)=>({name,amount,date:date(day),id:String(id),kind:day===0||day===-6?'Received':day===-2?'Savings':'Payment'}))}
 }
-let data=JSON.parse(localStorage.getItem(key)||'null')||(live?blank():sample())
+let data=trying?sample():JSON.parse(localStorage.getItem(key)||'null')||(live?blank():sample())
 let ready=!live,error='',pending=false,period=7
-const save=()=>localStorage.setItem(key,JSON.stringify(data))
+const save=()=>!trying&&localStorage.setItem(key,JSON.stringify(data))
 if(!live&&!home)save()
 const receiptAmount=receipt=>String(receipt.stroops).padStart(8,'0').replace(/(\d{7})$/,'.$1')
 function log(name,amount,kind,hash='',receipt){
@@ -48,6 +50,7 @@ function log(name,amount,kind,hash='',receipt){
 }
 const nav=[['overview','Overview','LayoutGrid'],['savings','Savings','Landmark'],['payments','Payments','Send'],['simulator','Simulator','Activity'],['activity','Activity','History']]
 function header(){
+ if(trying)return '<header>'+logo+link('Guide','/guide/','ghost','BookOpen')+'</header>'
  const links=home?'<a href="#product">Product</a><a href="#how">How it works</a><a href="/guide/">Guide</a>':nav.map(([id,name,i])=>'<a href="'+route(id)+'" class="'+(id===page?'selected':'')+'">'+icon(i)+name+'</a>').join('')
  return `<header>${logo}<nav>${links}</nav><div class="right">${home?link('Open app','/overview/','lime','LayoutGrid'):link(live?short(mode):'Demo wallet','/wallet/','ghost','Wallet')+link('','/settings/','round ghost','Settings').replace('<a ','<a aria-label="Settings" ')}${action('','menu','Menu','round mobile ghost').replace('<button ','<button aria-label="Menu" ')}</div></header>`
 }
@@ -74,7 +77,7 @@ function cards(){
  <section class="dark">${cardTitle('ShieldCheck','Payment coverage',action('','coverage','Info','bare').replace('<button ','<button aria-label="About coverage" '))}${gauge(ready?a.coverage:null)}<div class="row caption">${ready?a.gap?money(a.gap)+' shortfall':a.required?money(a.required)+' committed':'No payments scheduled':'Checking balances'}${link('Stress test','/simulator/','tiny')}</div></section></div>`
 }
 function landing(){
- return `<div class="hero"><div class="stellar"><span class="star">✳</span> Built on Stellar</div><h1>Can I save this much<br><em>and still make payroll?</em></h1><p>Add your bills and choose how much to keep for emergencies. Headroom checks what you can deposit into Blend on Stellar.</p><div class="actions">${link('Explore demo','/overview/?demo','lime','LayoutGrid')}${link('Connect wallet','/wallet/','ghost','Wallet')}</div></div>
+ return `<div class="hero"><div class="stellar"><span class="star">✳</span> Built on Stellar</div><h1>Can I save this much<br><em>and still make payroll?</em></h1><p>Add your bills and choose how much to keep for emergencies. Headroom checks what you can deposit into Blend on Stellar.</p><div class="actions">${link('Try without a wallet','/try/','lime','LayoutGrid')}${link('Connect wallet','/wallet/','ghost','Wallet')}</div></div>
  <div id="product" class="preview"><div class="previewTop"><h2>Treasury overview</h2><span class="pill">Demo data</span><aside>${link('New payment','/payments/?new','primary','Plus')}</aside></div>${cards()}</div>
  <div id="how"><h2>How Headroom works</h2><div class="steps">${[['CalendarDays','Plan your payments','Add amounts and due dates, then set a cash reserve for unexpected costs.','payments'],['Landmark','Save the surplus','See how much USDC is free after commitments before you supply it to Blend.','savings'],['Activity','Check your coverage','Model a liquidity squeeze and see which payments would need more cash.','simulator']].map(([i,title,desc,p])=>`<a href="/${p}/">${icon(i)}<h3>${title}</h3><p>${desc}</p></a>`).join('')}</div></div>`
 }
@@ -138,9 +141,27 @@ function escrow(){
   (watched||'<div class="empty">No watched contracts.</div>')+
   action('Inspect sample contract','sampleescrow','ScanLine','soft')+'</section>'+demo
 }
+const trial={stage:'start',started:0,overLimit:0,seconds:0,sent:false}
+let snapshot
+function feedbackButton(){
+ return trial.sent?'<p role="status">Thanks for your feedback.</p>':action('Give feedback','opinion','Send','soft full')
+}
+function practice(a){
+ const done=trial.stage==='complete',changed=trial.stage==='changed'
+ const next=done?'Your bills are covered in this example.':changed?'A $500 bill just arrived.':'How much can the studio save?'
+ const explanation=done?'You deposited '+money(trial.amount)+'. You still have '+money(data.cash)+' in the wallet for bills and emergencies.':
+  changed?'The old limit was $1,545.50. The new bill leaves '+money(a.investable)+' to save. No money has moved.':
+  'Keep enough for payroll, rent and cloud services, plus $1,500 for emergencies. Try the maximum deposit and see what happens when another bill arrives.'
+ return '<div class="practice"><p class="eyebrow">Practice with sample USDC · No wallet needed</p><h1>'+next+'</h1><p>'+explanation+'</p>'+
+  '<section><h2>Studio cash plan</h2>'+pair('In the wallet',money(data.cash))+pair('Unpaid bills',money(a.due))+pair('Emergency reserve',money(data.reserve))+
+  '<hr>'+pair('Free to save',money(a.investable))+
+  (done?'':action(changed?'Review new amount':'Try a deposit','deposit','ShieldCheck','primary full'))+
+  feedbackButton()+'</section><div class="actions">'+link('Start over','/try/','ghost','RefreshCw')+link('Open workspace','/overview/','ghost','ArrowUpRight')+'</div></div>'
+}
+
 function render(){
  const a=assess(portfolio())
- const main={index:landing,overview,savings,payments,simulator,activity,settings,wallet,escrow}[page](a)
+ const main={try:practice,index:landing,overview,savings,payments,simulator,activity,settings,wallet,escrow}[page](a)
  $('#app').innerHTML='<div class="wrap">'+header()+(error?'<div class="warning">'+esc(error)+action('Retry','refresh','','tiny')+'</div>':'')+(data.pending?'<div class="warning">Transaction awaiting confirmation '+action('Check status','reconcile','','tiny')+'</div>':'')+'<main>'+main+'</main><footer>'+logo+'<div><a href="/guide/">Guide</a><a href="/escrow/">Escrow</a><a href="/settings/">Settings</a></div><span>Stellar · '+(live?'Testnet':'Demo')+'</span></footer></div>'
  if(page==='simulator')forecast()
  paint()
@@ -220,6 +241,11 @@ async function execute(type,amount,item,plan){
  }else if(type==='Payment')data.cash-=amount
  else move(data,type,amount)
  finalize(p)
+ if(trying&&type==='Deposit'){
+  trial.stage='complete'
+  trial.amount=amount
+  trial.seconds=elapsed()
+ }
  modal.close()
  render()
  toast(live?'Confirmed on Stellar testnet':'Demo transaction complete')
@@ -296,12 +322,13 @@ async function depositStep(stage,amount){
  const changed=stage==='confirm'&&(!previous||previous.amount!==amount||previous.bills!==bills||
   previous.plan.cash!==plan.cash||previous.plan.reserve!==plan.reserve||previous.plan.due!==plan.due)
  if(stage==='start'||stage==='sync'||changed||amount>terms.maximum||!terms.maximum){
-  const message=changed?'Your plan changed. Nothing moved. Review the new limit.':
+  if(trying&&amount>terms.maximum&&!changed)trial.overLimit=Math.min(99,trial.overLimit+1)
+  const message=changed&&trying?'The new bill lowers your limit by $500. Nothing moved. Check the updated amount below.':changed?'Your plan changed. Nothing moved. Review the new limit.':
    amount>terms.maximum?'That’s '+money(amount-terms.maximum)+' over your limit. Nothing moved.':''
   const content=(message?'<p role="alert">'+message+'</p>':'')+breakdown
   if(!terms.maximum)return show('Keep this cash available',content+'<p>There’s no extra cash to deposit right now.</p>'+link('Review payments','/payments/','soft full'))
   return show(changed?'Your limit changed':'How much can I save?',content+
-   field('Deposit amount (USDC)','amount','number',message?terms.maximum/100:'')+
+   field('Deposit amount (USDC)','amount','number',message||trying&&trial.stage==='changed'?terms.maximum/100:'')+
    action('Use maximum','max:'+terms.maximum,'','soft tiny'),'review:deposit','Review deposit')
  }
  move({...data},'Deposit',amount)
@@ -315,14 +342,36 @@ async function depositStep(stage,amount){
   }
  }
  if(live)await (await network()).transact(mode,'Deposit',amount,null,true,undefined,plan)
- const example=!live&&terms.maximum>=50000?action('Try adding a $500 bill','extraBill','','soft full'):''
+ if(trying&&trial.stage==='start')trial.stage='review'
+ if(trying&&trial.stage==='review'){
+  render()
+  return show('Review deposit',pair('Proposed deposit',money(amount))+pair('Left in wallet',money(data.cash-amount))+
+   '<p>Before you confirm, the studio gets another bill. See how it changes your limit.</p>'+action('Add the $500 bill','extraBill','Plus','primary full'))
+ }
+ const example=!trying&&!live&&terms.maximum>=50000?action('Try adding a $500 bill','extraBill','','soft full'):''
  return show('Review deposit',pair('To Blend',money(amount))+pair('Left in wallet',money(data.cash-amount))+
   pair('Bills and reserve',money(bills+data.reserve))+
-  '<p>'+(live?'Blend is a lending pool. Rates vary and withdrawals depend on available funds.':'Demo only. Try adding a bill to see your limit change before you confirm.')+'</p>'+
+  '<p>'+(live?'Blend is a lending pool. Rates vary and withdrawals depend on available funds.':trying?'This deposit uses sample funds only.':'Demo only. Try adding a bill to see your limit change before you confirm.')+'</p>'+
   action(live?'Sign deposit':'Confirm deposit','Deposit:'+amount,'Check','primary full')+example)
+}
+function elapsed(){
+ return trial.started?Math.min(86400,Math.round((performance.now()-trial.started)/1000)):0
 }
 async function handle(command,form){
  const [act,id]=command.split(':')
+ if(trying&&act==='opinion'&&!trial.sent){
+  snapshot={stage:trial.stage,seconds:trial.seconds||elapsed(),overLimit:trial.overLimit}
+  return show('How did it go?',feedbackFields(snapshot.stage,snapshot.seconds,snapshot.overLimit),'feedback','Send feedback')
+ }
+ if(trying&&act==='feedback'&&!trial.sent&&snapshot){
+  await sendFeedback(form,snapshot)
+  trial.sent=true
+  modal.close()
+  render()
+  toast('Feedback sent. Thank you!')
+  return
+ }
+ if(trying&&act==='deposit'&&!trial.started)trial.started=performance.now()
  const item=data.items.find(i=>i.id===id)
  const a=assess(portfolio())
  if(act==='menu')return show('Menu',[...nav,['escrow','Escrow','LockKeyhole'],['settings','Settings','Settings'],['guide','Guide','BookOpen']].map(([p,n,i])=>link(n,route(p),'soft full',i)).join(''))
@@ -471,6 +520,7 @@ async function handle(command,form){
  if(act==='review'&&id==='deposit')return depositStep('review',cents(form.amount))
  if(act==='Deposit')return depositStep('confirm',Number(id))
  if(act==='extraBill'&&!live&&quote){
+  if(trying)trial.stage='changed'
   data.items.push({name:'Extra bill (demo)',amount:50000,id:crypto.randomUUID(),date:date(1),status:'Due'})
   save()
   render()
@@ -505,6 +555,7 @@ async function handle(command,form){
  if(act==='setfloor'&&live)return execute('SetFloor',Number(id))
  if(act==='reset')return show('Reset workspace?','<p>Replace demo transactions and settings with the original sample.</p>'+action('Reset demo','confirmreset','','primary full'))
  if(act==='confirmreset'&&!live)data=sample()
+ if(act==='retrywallet'){modal.close();return handle(id)}
  if(['freighter','create','passkey'].includes(act)){
  const address=await (await network()).connect(act)
  localStorage.setItem('floatAddress',address)
@@ -538,19 +589,22 @@ async function dispatch(act,form,button){
  if(pending)return
  pending=true
  const original=button?.innerHTML
- if(button&&['freighter','create','passkey','deposit','syncDue','Deposit','Withdraw','refresh','review','send','reconcile','inspect','sampleescrow','openescrow','viewfloor','setfloor','pay','escrowsign','escrowrelease','escrowreleasesign','escrowfund','escrowfundsign'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
+ if(button&&['feedback','freighter','create','passkey','deposit','syncDue','Deposit','Withdraw','refresh','review','send','reconcile','inspect','sampleescrow','openescrow','viewfloor','setfloor','pay','escrowsign','escrowrelease','escrowreleasesign','escrowfund','escrowfundsign'].includes(act.split(':')[0])){button.disabled=true;button.textContent='Checking…'}
  try{
  const update=async()=>{
- if(!home){
+ if(!home&&!trying){
  const stored=JSON.parse(localStorage.getItem(key)||'null')
  if(stored)data=live?{...stored,...Object.fromEntries(['cash','lent','cap','xlm','price','oracle','apy','util','collateral','reserve','unset','savedDue'].map(k=>[k,data[k]]))}:stored
  }
  await handle(act,form)
  }
- if(navigator.locks)await navigator.locks.request(key,update);else await update()
+ if(!trying&&navigator.locks)await navigator.locks.request(key,update);else await update()
  }catch(e){
  const msg=(e.message||'Action failed. Please retry.').slice(0,240)
- if(modal.open&&$('#issue'))$('#issue').textContent=msg
+ if(e.code==='WALLET_UNAVAILABLE'){
+  show('Wallet unavailable','<p>'+esc(msg)+'</p>'+link('Try without a wallet','/try/','primary full')+
+   link('Get Freighter','https://www.freighter.app/','soft full')+action('Try again','retrywallet:'+act,'RefreshCw','soft full'))
+ }else if(modal.open&&$('#issue'))$('#issue').textContent=msg
  else toast(msg)
  }finally{pending=false;if(button){button.disabled=false;button.innerHTML=original}}
 }
@@ -560,12 +614,12 @@ document.addEventListener('input',e=>{if(e.target.type==='range')forecast()})
 document.addEventListener('change',e=>{if(e.target.id==='filter'){$('#history').innerHTML=rows(data.events.filter(v=>e.target.value==='All'||v.kind===e.target.value),'event');paint()}})
 modal.addEventListener('cancel',e=>{if(pending)e.preventDefault();else render()})
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-window.addEventListener('storage',e=>{if((e.key===key||e.key==='floatAddress')&&!pending)location.reload()})
-if(location.search==='?demo'){localStorage.removeItem('floatAddress');location.replace('/overview/')}
+window.addEventListener('storage',e=>{if(!trying&&(e.key===key||e.key==='floatAddress')&&!pending)location.reload()})
+if(!trying&&location.search==='?demo'){localStorage.removeItem('floatAddress');location.replace('/overview/')}
 else{
  render()
  if(live)refresh()
- if(location.search==='?new'){history.replaceState(null,'',location.pathname);dispatch('new')}
+ if(!trying&&location.search==='?new'){history.replaceState(null,'',location.pathname);dispatch('new')}
 }
 function waves(){
  const canvas=$('#waves'),w=innerWidth,h=canvas.clientHeight,scale=Math.min(2,devicePixelRatio)
