@@ -84,7 +84,7 @@ function cards(){
  <section class="dark">${cardTitle('ShieldCheck','Payment coverage',action('','coverage','Info','bare').replace('<button ','<button aria-label="About coverage" '))}${coverageNotice(a)?'<p>'+coverageNotice(a)+'</p>':gauge(a.coverage)+'<div class="row caption">'+(a.gap?money(a.gap)+' shortfall':a.required?money(a.required)+' committed':'No payments scheduled')+link('Stress test','/simulator/','tiny')+'</div>'}</section></div>`
 }
 function landing(){
- return `<div class="hero"><div class="stellar"><span class="star">✳</span> Built on Stellar</div><h1>Can I save this much<br><em>and still make payroll?</em></h1><p>Add your bills and choose how much to keep for emergencies. Headroom checks what you can deposit into Blend on Stellar.</p><div class="actions">${link('Try without a wallet','/try/','lime','LayoutGrid')}${link('Connect wallet','/wallet/','ghost','Wallet')}</div></div>
+ return `<div class="hero"><div class="stellar"><span class="star">✳</span> Built on Stellar</div><h1>Protect payroll before<br><em>earning yield.</em></h1><p>Set aside bills and emergency cash before lending USDC on Blend. If your saved plan changes before the deposit goes through, the Stellar contract rejects the old request.</p><div class="actions">${link('Try without a wallet','/try/','lime','LayoutGrid')}${link('Connect wallet','/wallet/','ghost','Wallet')}</div></div>
  <div id="product" class="preview"><div class="previewTop"><h2>Treasury overview</h2><span class="pill">Demo data</span><aside>${link('New payment','/payments/?new','primary','Plus')}</aside></div>${cards()}</div>
  <div id="how"><h2>How Headroom works</h2><div class="steps">${[['CalendarDays','Plan your payments','Add amounts and due dates, then set a cash reserve for unexpected costs.','payments'],['Landmark','Save the surplus','See how much USDC is free after commitments before you supply it to Blend.','savings'],['Activity','Check your coverage','Model a liquidity squeeze and see which payments would need more cash.','simulator']].map(([i,title,desc,p])=>`<a href="/${p}/">${icon(i)}<h3>${title}</h3><p>${desc}</p></a>`).join('')}</div></div>`
 }
@@ -154,7 +154,7 @@ function escrow(){
   '<div class="row">'+action(esc(title||short(id)),'openescrow:'+esc(id),'ScanLine','soft')+
   action('Unwatch','unwatch:'+esc(id),'X','tiny')+'</div>').join('')
  const demo=live?'':'<section><h2>Demo agreements</h2><p>Simulated milestones. Income enters the demo wallet after release.</p>'+rows(data.escrows,'escrow')+'</section>'
- return heading('Escrow','Track conditional income separately from available funds.',
+ return heading('Escrow','Inspect testnet contracts or try sample agreements. Demo releases use sample funds.',
   action('Inspect contract','inspectescrow','ScanLine','lime')+(live?'':action('New demo escrow','newescrow','Plus','ghost')))+
   '<section><h2>Watched contracts</h2><p>Inspect current balances and milestones on Stellar testnet. Escrow funds stay outside payment coverage.</p>'+
   (watched||'<div class="empty">No watched contracts.</div>')+
@@ -171,11 +171,15 @@ function practice(a){
  const explanation=done?'You deposited '+money(trial.amount)+'. You still have '+money(data.cash)+' in the wallet for bills and emergencies.':
   changed?'The old limit was $1,545.50. The new bill leaves '+money(a.investable)+' to save. No money has moved.':
   'Keep enough for payroll, rent and cloud services, plus $1,500 for emergencies. Try the maximum deposit and see what happens when another bill arrives.'
- return '<div class="practice"><p class="eyebrow">Practice with sample USDC · No wallet needed</p><h1>'+next+'</h1><p>'+explanation+'</p>'+
+ return '<div class="practice"><div class="practice-intro"><p class="eyebrow">Practice with sample USDC · No wallet needed</p><h1>'+next+'</h1><p>'+explanation+'</p></div>'+
   '<section><h2>Studio cash plan</h2>'+pair('In the wallet',money(data.cash))+pair('Unpaid bills',money(a.due))+pair('Emergency reserve',money(data.reserve))+
   '<hr>'+pair('Free to save',money(a.investable))+
   (done?'':action(changed?'Review new amount':'Try a deposit','deposit','ShieldCheck','primary full'))+
-  feedbackButton()+'</section><div class="actions">'+link('Start over','/try/','ghost','RefreshCw')+link('Open workspace','/overview/','ghost','ArrowUpRight')+'</div></div>'
+  (done?'<div class="proof"><h2>What would happen on Stellar?</h2>'+
+   '<p>This exercise used sample funds. Once you save the higher bill total, Headroom’s contract rejects the old deposit request. You review a new amount before signing.</p>'+
+   '<p>In a separate testnet run, the old 300 USDC request failed simulation. A 250 USDC deposit and a 550 USDC payment left 200 USDC in reserve.</p>'+
+   link('View testnet evidence','https://github.com/Tajudeeen/headroom#what-settled-on-stellar-testnet','soft full','ArrowUpRight')+'</div>':'')+
+  feedbackButton()+'</section><div class="actions">'+link('Start over','/try/','soft','RefreshCw')+link('Open workspace','/overview/','soft','ArrowUpRight')+'</div></div>'
 }
 
 function render(){
@@ -191,7 +195,11 @@ function field(label,name,type='text',initial=''){
 const modal=$('dialog')
 function show(title,content,form='',submit='Save'){
  modal.innerHTML='<div class="row"><h2>'+title+'</h2>'+action('','close','X','round soft').replace('<button ','<button aria-label="Close" ')+'</div>'+(form?'<form data-form="'+form+'">'+content+'<button class="btn full primary">'+submit+'</button></form>':content)+'<p id="issue" role="alert"></p>'
+ modal.setAttribute('aria-labelledby','dialog-title')
+ modal.querySelector('h2').id='dialog-title'
  if(!modal.open)modal.showModal()
+ else modal.querySelector('[aria-label="Close"]').focus()
+ modal.scrollTop=0
  paint()
 }
 let timer
@@ -343,7 +351,7 @@ async function depositStep(stage,amount){
    return depositStep('start')
   }
   return show('Check your unpaid bills',pair('Saved on Stellar',saved===null?'No total yet':money(saved))+pair('On this device',money(bills))+
-   '<p>Only the total is public. Names and individual bills stay on this device. Saving this total moves no money.</p>'+
+   '<p>The bill total and reserve are public on Stellar. Bill names and dates stay in this browser. Check other devices for missing bills before signing. Saving the total moves no money.</p>'+
    (lower?'<p class="warning">This lowers the amount set aside. Check for bills saved on another device before you continue.</p>':'')+
    link('Check payments','/payments/','soft full')+action(lower?'Lower total to '+money(bills):'Save total on Stellar','syncDue','ShieldCheck','primary full'))
  }
@@ -378,8 +386,10 @@ async function depositStep(stage,amount){
  }
  const example=!trying&&!live&&terms.maximum>=50000?action('Try adding a $500 bill','extraBill','','soft full'):''
  return show('Review deposit',pair('To Blend',money(amount))+pair('Left in wallet',money(data.cash-amount))+
-  pair('Bills and reserve',money(bills+data.reserve))+
-  '<p>'+(live?'Blend is a lending pool. Rates vary and withdrawals depend on available funds.':trying?'This deposit uses sample funds only.':'Demo only. Try adding a bill to see your limit change before you confirm.')+'</p>'+
+  (live?pair('Saved bills',money(bills))+pair('Reserve',money(data.reserve))+
+   '<p><strong>Bill total matched Stellar at review.</strong> Check for missing bills. Only deposits through Headroom check this plan. Other apps can still spend these funds.</p>':
+   pair('Bills and reserve',money(bills+data.reserve)))+
+  '<p>'+(live?'Lending on Blend can result in losses. Rates vary and withdrawals depend on available liquidity.':trying?'This deposit uses sample funds only.':'Demo only. Try adding a bill to see your limit change before you confirm.')+'</p>'+
   action(live?'Sign deposit':'Confirm deposit','Deposit:'+amount,'Check','primary full')+example)
 }
 function elapsed(){
@@ -579,7 +589,7 @@ async function handle(command,form){
  check()
  const amount=cents(form.amount)
  if(live)return show('Review reserve update',pair('Minimum wallet balance',money(amount))+
-  '<p>This updates the minimum cash for Headroom payments and deposits on Stellar testnet.</p>'+
+  '<p>This reserve will be public on Stellar testnet. It applies to payments and deposits made through Headroom.</p>'+
   action('Sign reserve update','setfloor:'+amount,'ShieldCheck','primary full'))
  data.reserve=amount
  toast('Policy saved')
