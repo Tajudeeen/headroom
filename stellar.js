@@ -4,6 +4,7 @@ import deployments from './caatinga.artifacts.json' with { type: 'json' }
 import { decodeEscrow, fundingShortfall, milestoneActions, releaseTerms, tokenAmount, verifyEscrowPayout } from './escrow.ts'
 import { decodePrice } from './oracle.ts'
 import { verifyTransfer, missingReceipt } from './settlement.ts'
+import { assertSigner, signerState } from './readiness.ts'
 import * as wallet from '@stellar/freighter-api'
 const url='https://soroban-testnet.stellar.org'
 const server=new rpc.Server(url,{timeout:30000})
@@ -239,6 +240,13 @@ async function passkey(){
  const kit=new SmartAccountKit({rpcUrl:url,networkPassphrase:net.passphrase,storage,accountWasmHash:'c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1',webauthnVerifierAddress:'CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F'})
  return {kit,storage}
 }
+async function activeExtension(){
+ const [account,network]=await Promise.all([wallet.getAddress(),wallet.getNetwork()])
+ return {address:account.address,networkPassphrase:network.networkPassphrase,error:account.error||network.error}
+}
+export async function checkExtension(id){
+ return signerState(id,await activeExtension(),net.passphrase)
+}
 async function freighterAddress(){
  const {isConnected}=await wallet.isConnected()
  if(!isConnected)throw Object.assign(Error('We couldn’t detect Freighter or Varial. Open this page in a browser with the extension enabled, or try the sample studio.'),{code:'WALLET_UNAVAILABLE'})
@@ -305,6 +313,7 @@ async function submitWithFreighter(feePayer,op,track=()=>{}){
  const source=await server.getAccount(feePayer)
  const {draft,sim}=await simulate(op,source)
  const prepared=rpc.assembleTransaction(draft,sim).build()
+ assertSigner(feePayer,await activeExtension(),net.passphrase)
  const sign=await wallet.signTransaction(prepared.toXDR(),{networkPassphrase:net.passphrase,address:feePayer})
  if(sign.error||!sign.signedTxXdr)throw Error('Transaction was not signed by the testnet fee payer.')
  const signed=TransactionBuilder.fromXDR(sign.signedTxXdr,net.passphrase)

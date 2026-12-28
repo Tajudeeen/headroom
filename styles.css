@@ -20,8 +20,8 @@ dialog [role="alert"]:not(:empty) { color: #85430c; font-weight: 600; }
 .practice .btn.full,.feedback+button{margin-top:12px}
 .practice .actions{justify-content:space-between;flex-wrap:wrap;margin-top:12px}
 .feedback select{display:block;width:100%;min-height:44px;border-radius:12px;margin-top:5px;font-size:16px}
-.feedback .consent{display:flex;align-items:center;gap:10px;font-size:14px}
-.feedback input[type=checkbox]{height:19px;width:19px;flex:none;margin:0;accent-color:var(--green)}
+dialog .consent{display:flex;align-items:center;gap:10px;font-size:14px}
+dialog input[type=checkbox]{height:19px;width:19px;flex:none;margin:0;accent-color:var(--green)}
 .feedback p{font-size:13px}
 @media(max-width:520px){.practice{padding:0}.practice .actions .btn{padding:8px;font-size:13px}}
 
@@ -33,3 +33,19 @@ dialog [role="alert"]:not(:empty) { color: #85430c; font-weight: 600; }
 .practice .proof p{color:#344f49;line-height:1.55}
 .practice .btn,dialog .btn{min-height:44px}
 :where(a,button,input,textarea,select):focus-visible{box-shadow:0 0 0 3px white,0 0 0 6px #063d35}
+.readiness .row{align-items:baseline;gap:14px;flex-wrap:wrap}
+.readiness .row b{margin-left:auto}
+.readiness .btn.full{margin-top:10px;white-space:normal;height:auto;min-height:44px}
+.guide .actions,.warning{flex-wrap:wrap}
+.guide .actions a{color:#092e28;background:#d9f8d1}
+.warning{overflow-wrap:anywhere}
+@media(max-width:640px){
+ .heading>div:first-child{background:#063d35;border-radius:18px;padding:16px;width:100%}
+ .heading>div:first-child p{color:#e4f5ee}
+ .entry .who{overflow-wrap:anywhere}
+ input,select,textarea{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+ #splash{display:none}
+}

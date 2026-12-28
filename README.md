@@ -18,7 +18,7 @@ For the full workspace, [run the app locally](#run-locally) and open [Overview](
 
 1. In the guided exercise choose **Try a deposit** (in Overview choose **Review a deposit**), then **Use maximum → Review deposit**. Of $8,320.50 in cash, $5,275 is due and $1,500 stays in reserve. That leaves $1,545.50.
 2. Choose **Add the $500 bill** in the exercise or **Try adding a $500 bill** in Overview. No money moves. The new limit is $1,045.50.
-3. Review and confirm the smaller deposit. Check that $7,275 remains, then choose **Start over** in the exercise.
+3. Review and confirm the smaller deposit. In the guided exercise, check that $7,275 remains. Choose **Pay $5,775 in sample bills**. The studio keeps exactly $1,500 in reserve. Choose **Start over** to repeat.
 
 ## Full Orbit · December 22, 2026
 
@@ -58,13 +58,23 @@ December 23, 2026 · [Tested source](https://github.com/Tajudeeen/headroom/tree/
 
 These runs used disposable accounts. They establish transaction behavior in the tested browsers. Independent user testing and the public deployment check remain separate.
 
+## Verification and recovery
+
+On **Wallet**, compare the extension account with the selected testnet address. A stored address alone does not prove the extension can sign. Headroom checks the fee payer and network again before requesting the transaction signature. For passkeys the fee payer is separate from the smart wallet.
+
+Review saved totals in **Activity → Plan**. These entries record future updates, not transfers. If the browser has fewer bills than the saved plan, compare all devices before confirming a lower total. If storage fails, preserve the existing browser data and check pending transactions in the explorer before retrying.
+
+Run `npm ci`, `npm test`, `npm run typecheck` and `npm run build`. With Python Playwright and its Chromium browser installed, run `python scripts/smoke.py` from the repository root. Set `CHROMIUM_PATH` to use another Chromium executable. The browser checks serve the local export, block external requests and use sample data. They do not sign or send funds.
+
+Run the contract tests with `cargo test --locked --manifest-path contracts/<name>/Cargo.toml` for each of `deposit-guard`, `reserve-policy` and `escrow-funding`.
+
 ## Remaining work
 
-The [merged version](https://github.com/Tajudeeen/headroom/commit/f50bd6be3251e31f6e095cd1f07be6b4e502da65) passed 16 app tests, the Rust deposit guard test, type checking and the production build. The wallet-free demo was tested in Chromium at 390 and 1,440 pixels wide. The testnet run verified the deposit and payment with a disposable account.
+Local checks on December 28 covered 21 application tests, five Rust tests, type checking and the production build. Chromium checks used widths of 360, 390, 430 and 1,440 pixels. Earlier wallet runs are documented separately above.
 
 ### Before the Full Orbit submission
 
-- [ ] **Check the public demo.** Open the deployed app in a fresh mobile browser without signing in. Complete the $500 bill example, reset it and add the verified public link above.
+- [ ] **Physical mobile check.** Repeat the [public exercise](https://useheadroom.vercel.app/try/) on a phone and reset it.
 - [x] **Test Freighter signing.** [Verified cancellation, retry, deposit, payment and Activity receipts](#browser-wallet-results).
 - [ ] **Check physical passkey signing.** Repeat with a device passkey and the Freighter fee prompt, including cancellation and retry.
 - [x] **Handle missing wallets.** An extension check now offers wallet setup, retry and a wallet-free exercise. Tested in Chromium without an extension.
