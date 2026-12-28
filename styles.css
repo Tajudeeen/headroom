@@ -24,3 +24,12 @@ dialog [role="alert"]:not(:empty) { color: #85430c; font-weight: 600; }
 .feedback input[type=checkbox]{height:19px;width:19px;flex:none;margin:0;accent-color:var(--green)}
 .feedback p{font-size:13px}
 @media(max-width:520px){.practice{padding:0}.practice .actions .btn{padding:8px;font-size:13px}}
+
+.practice-intro{background:#063d35;border-radius:22px;padding:clamp(20px,4vw,32px);color:white}
+.practice-intro h1{color:#fff}
+.practice-intro p{color:#e4f5ee;margin:0;line-height:1.55}
+.practice-intro .eyebrow{color:#cafa98}
+.practice .proof{margin-top:22px;padding-top:20px;border-top:1px solid #cadbd4}
+.practice .proof p{color:#344f49;line-height:1.55}
+.practice .btn,dialog .btn{min-height:44px}
+:where(a,button,input,textarea,select):focus-visible{box-shadow:0 0 0 3px white,0 0 0 6px #063d35}

@@ -4,6 +4,8 @@
 
 Headroom checks what a small team owes and how much cash it wants to keep for emergencies before it deposits USDC into Blend on Stellar.
 
+[Try without a wallet](https://useheadroom.vercel.app/try/) · [Watch the demo](https://www.youtube.com/watch?v=d5qpmBAZ02g) · [Open the workspace](https://useheadroom.vercel.app/overview/)
+
 [Payroll protection merged in PR #3](https://github.com/Tajudeeen/headroom/pull/3) · [Code changes](https://github.com/Tajudeeen/headroom/compare/24421e2...f50bd6b) · [Market research and alternatives](docs/market-research.md) · [Testnet receipts](#what-settled-on-stellar-testnet) · [Remaining work](#remaining-work)
 
 ## Try it without a wallet
@@ -14,9 +16,9 @@ The practice page starts fresh each time. It uses sample balances in memory and 
 
 For the full workspace, [run the app locally](#run-locally) and open [Overview](http://localhost:4173/overview/?demo). If you have used the demo before, reset the sample in Settings first.
 
-1. Choose **Review a deposit → Use maximum → Review deposit**. Of $8,320.50 in cash, $5,275 is due and $1,500 stays in reserve. That leaves $1,545.50.
-2. Click **Try adding a $500 bill**. No money moves. The new limit is $1,045.50.
-3. Review and confirm the smaller deposit. The demo wallet keeps $7,275 for bills and emergencies. The extra bill stays in the demo until removed or reset.
+1. In the guided exercise choose **Try a deposit** (in Overview choose **Review a deposit**), then **Use maximum → Review deposit**. Of $8,320.50 in cash, $5,275 is due and $1,500 stays in reserve. That leaves $1,545.50.
+2. Choose **Add the $500 bill** in the exercise or **Try adding a $500 bill** in Overview. No money moves. The new limit is $1,045.50.
+3. Review and confirm the smaller deposit. Check that $7,275 remains, then choose **Start over** in the exercise.
 
 ## Full Orbit · December 22, 2026
 
